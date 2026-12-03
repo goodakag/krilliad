@@ -1,0 +1,292 @@
+import { describe, expect, it } from 'vitest';
+import { CURATED_PROMPTS } from '../../data/curatedPrompts';
+import { PROCEDURAL_PROMPTS } from '../../data/proceduralPrompts';
+import {
+  ALL_PROMPTS,
+  dailyDiveNumber,
+  getDailyDive,
+  getEndlessDive,
+  getNextMarathonPrompt,
+} from '../../data/promptDeck';
+import { matchAnswer, normalizeAnswer, phoneticKey } from '../matcher';
+import { ALL_SPRITE_GRIDS } from '../sprites';
+import {
+  METERS_PER_POINT,
+  ROUNDS_PER_DIVE,
+  SCORE_BANDS,
+  TIERS,
+  TIER_IDS,
+  bandFor,
+  buildShareText,
+  pointsToDepth,
+} from '../tiers';
+
+describe('Tiers & scoring', () => {
+  it('defines exact Krillion tier point values and depth conversions', () => {
+    expect(TIERS.plankton.score).toBe(10);
+    expect(TIERS.tooclever.score).toBe(15);
+    expect(TIERS.schooler.score).toBe(30);
+    expect(TIERS.rare.score).toBe(60);
+    expect(TIERS.deepcut.score).toBe(85);
+    expect(TIERS.krillion.score).toBe(100);
+
+    for (const id of TIER_IDS) {
+      expect(pointsToDepth(TIERS[id].score)).toBe(TIERS[id].score * METERS_PER_POINT);
+    }
+  });
+
+  it('assigns accurate score bands across 0–700', () => {
+    expect(SCORE_BANDS).toHaveLength(5);
+    expect(bandFor(0).tier).toBe('plankton');
+    expect(bandFor(150).tier).toBe('plankton');
+    expect(bandFor(151).tier).toBe('schooler');
+    expect(bandFor(251).tier).toBe('rare');
+    expect(bandFor(351).tier).toBe('deepcut');
+    expect(bandFor(450).tier).toBe('krillion');
+    expect(bandFor(700).tier).toBe('krillion');
+  });
+
+  it('formats Krilliad emoji share text cleanly', () => {
+    const share = buildShareText(
+      'endless',
+      3,
+      395,
+      3950,
+      ['plankton', 'schooler', 'rare', 'deepcut', 'krillion', 'tooclever', null],
+      false,
+    );
+    expect(share).toContain('Krilliad ∞ #3 🦐');
+    expect(share).toContain('395/700 (-3,950m)');
+    expect(share).toContain('🫧🐟🦑🏮🌟🤡⬛');
+  });
+});
+
+describe('Answer normalization & fuzzy matcher', () => {
+  const supermarket = CURATED_PROMPTS.find((p) => p.id === 'cur-supermarket')!;
+  const desert = CURATED_PROMPTS.find((p) => p.id === 'cur-desert-animal')!;
+
+  it('normalizes punctuation, diacritics, and case', () => {
+    expect(normalizeAnswer("Trader Joe's")).toBe('trader joes');
+    expect(normalizeAnswer('São Tomé & Príncipe')).toBe('sao tome and principe');
+  });
+
+  it('matches exact answers and aliases', () => {
+    const m1 = matchAnswer(supermarket, '  heb ', true);
+    expect(m1.kind).toBe('match');
+    if (m1.kind === 'match') {
+      expect(m1.entry.display).toBe('H-E-B');
+      expect(m1.entry.tier).toBe('schooler');
+    }
+
+    const m2 = matchAnswer(supermarket, 'the walmart', true);
+    expect(m2.kind).toBe('match');
+    if (m2.kind === 'match') {
+      expect(m2.entry.display).toBe('Walmart');
+      expect(m2.entry.tier).toBe('plankton');
+    }
+  });
+
+  it('supports two-step fuzzy typo correction and direct confirm', () => {
+    const first = matchAnswer(desert, 'thorny devl', true, null);
+    expect(first.kind).toBe('correction');
+    if (first.kind === 'correction') {
+      expect(first.to).toBe('Thorny devil');
+
+      const second = matchAnswer(desert, 'thorny devl', true, first.to);
+      expect(second.kind).toBe('match');
+      if (second.kind === 'match') {
+        expect(second.entry.display).toBe('Thorny devil');
+        expect(second.entry.tier).toBe('rare');
+      }
+    }
+
+    const instant = matchAnswer(desert, 'thorny devl', false, null);
+    expect(instant.kind).toBe('match');
+  });
+
+  it('rejects empty or invalid answers without false fuzzy matches', () => {
+    expect(matchAnswer(supermarket, '   ', true).kind).toBe('reject');
+    expect(matchAnswer(supermarket, 'xylophone', true).kind).toBe('reject');
+    expect(matchAnswer(supermarket, 'cat', true).kind).toBe('reject');
+    // Anti-false-positive hijack regression tests
+    expect(matchAnswer(supermarket, 'lowes', true).kind).toBe('reject');
+    expect(matchAnswer(supermarket, 'sears', true).kind).toBe('reject');
+    expect(matchAnswer(desert, 'bear', true).kind).toBe('reject');
+  });
+
+  it('handles compact forms, generic qualifiers, phonetic spellings, and keyboard typos cleanly', () => {
+    const pasta = CURATED_PROMPTS.find((p) => p.id === 'cur-pasta')!;
+    const coffee = CURATED_PROMPTS.find((p) => p.id === 'cur-coffee')!;
+    const dogs = CURATED_PROMPTS.find((p) => p.id === 'cur-dog-breed')!;
+
+    // Space/hyphen invariant exact matches (no annoying correction prompt)
+    const compactHit = matchAnswer(supermarket, 'wholefoods', true);
+    expect(compactHit.kind).toBe('match');
+    if (compactHit.kind === 'match') expect(compactHit.entry.display).toBe('Whole Foods');
+
+    // Generic qualifier stripping ("Whole Foods Market" -> "Whole Foods", "Weis" -> "Weis Markets")
+    const qualHit = matchAnswer(supermarket, 'Whole Foods Market', true);
+    expect(qualHit.kind).toBe('match');
+    if (qualHit.kind === 'match') expect(qualHit.entry.display).toBe('Whole Foods');
+
+    const coreHit = matchAnswer(supermarket, 'Weis', true);
+    expect(coreHit.kind).toBe('match');
+    if (coreHit.kind === 'match') expect(coreHit.entry.display).toBe('Weis Markets');
+
+    // Canadian supermarket coverage
+    const caHit = matchAnswer(supermarket, 'Sobeys', true);
+    expect(caHit.kind).toBe('match');
+    const noFrillsHit = matchAnswer(supermarket, 'no frills', true);
+    expect(noFrillsHit.kind).toBe('match');
+
+    // Phonetic & doubled-letter typos
+    expect(phoneticKey('chiwawa')).toBe(phoneticKey('chihuahua'));
+    const spag = matchAnswer(pasta, 'spagetti', true);
+    expect(spag.kind).toBe('correction');
+    if (spag.kind === 'correction') expect(spag.to).toBe('Spaghetti');
+
+    const fet = matchAnswer(pasta, 'fetucini', true);
+    expect(fet.kind).toBe('correction');
+    if (fet.kind === 'correction') expect(fet.to).toBe('Fettuccine');
+
+    const cap = matchAnswer(coffee, 'capuchino', true);
+    expect(cap.kind).toBe('correction');
+    if (cap.kind === 'correction') expect(cap.to).toBe('Cappuccino');
+
+    const dog = matchAnswer(dogs, 'chiwawa', true);
+    expect(dog.kind).toBe('correction');
+    if (dog.kind === 'correction') expect(dog.to).toBe('Chihuahua');
+
+    const qwerty = matchAnswer(supermarket, 'walmsrt', true);
+    expect(qwerty.kind).toBe('correction');
+    if (qwerty.kind === 'correction') expect(qwerty.to).toBe('Walmart');
+  });
+
+  it('autocorrects short-word swaps, doubled letters, deletions, numbers, and borrowed phonetics without false hijacks', () => {
+    const board = CURATED_PROMPTS.find((p) => p.id === 'cur-board-game')!;
+    const inst = CURATED_PROMPTS.find((p) => p.id === 'cur-instrument')!;
+    const greek = CURATED_PROMPTS.find((p) => p.id === 'cur-greek-god')!;
+    const sea = CURATED_PROMPTS.find((p) => p.id === 'cur-sea-creature')!;
+    const pasta = CURATED_PROMPTS.find((p) => p.id === 'cur-pasta')!;
+    const fast = CURATED_PROMPTS.find((p) => p.id === 'cur-fast-food')!;
+    const dogs = CURATED_PROMPTS.find((p) => p.id === 'cur-dog-breed')!;
+
+    const expectResolves = (prompt: typeof board, raw: string, expected: string) => {
+      const res = matchAnswer(prompt, raw, true);
+      expect(res.kind, `${raw} -> ${expected}`).not.toBe('reject');
+      const display = res.kind === 'match' ? res.entry.display : res.kind === 'correction' ? res.to : '';
+      expect(display).toBe(expected);
+    };
+
+    // Short-word adjacent swaps & doubled letters
+    expectResolves(greek, 'zues', 'Zeus');
+    expectResolves(supermarket, 'alid', 'Aldi');
+    expectResolves(supermarket, 'ldil', 'Lidl');
+    expectResolves(inst, 'hrap', 'Harp');
+    expectResolves(board, 'riks', 'Risk');
+    expectResolves(board, 'ches', 'Chess');
+    expectResolves(board, 'chees', 'Chess');
+    expectResolves(board, 'unoo', 'Uno');
+
+    // Deletions, insertions, 2-swap anagrams, and unique rush-typing prefixes
+    expectResolves(supermarket, 'targe', 'Target');
+    expectResolves(supermarket, 'tagert', 'Target');
+    expectResolves(supermarket, 'walm', 'Walmart');
+    expectResolves(supermarket, 'krog', 'Kroger');
+    expectResolves(supermarket, 'loblas', 'Loblaws');
+    expectResolves(board, 'catn', 'Catan');
+    expectResolves(sea, 'sqid', 'Squid');
+    expectResolves(sea, 'walrs', 'Walrus');
+    expectResolves(desert, 'dingoe', 'Dingo');
+
+    // Double-Metaphone-Plus + Italian/Greek/German phonetics
+    expectResolves(inst, 'floot', 'Flute');
+    expectResolves(inst, 'chelo', 'Cello');
+    expectResolves(inst, 'sax', 'Saxophone');
+    expectResolves(pasta, 'nyoki', 'Gnocchi');
+    expectResolves(greek, 'tike', 'Tyche');
+    expectResolves(greek, 'aris', 'Ares');
+    expectResolves(dogs, 'shnowzer', 'Schnauzer');
+    expectResolves(sea, 'seelacanth', 'Coelacanth');
+
+    // Number words, conjunctions & generic qualifiers
+    expectResolves(board, 'connect4', 'Connect Four');
+    expectResolves(board, 'connet 4', 'Connect Four');
+    expectResolves(fast, '5 guys', 'Five Guys');
+    expectResolves(fast, 'in n out', 'In-N-Out');
+    expectResolves(fast, 'dominos pizza', 'Domino’s');
+    expectResolves(supermarket, 'stop n shop', 'Stop & Shop');
+
+    // Strict anti-hijack guarantees (no "James method" or random-word hijacks)
+    for (const p of [supermarket, desert, pasta, board, inst, greek, sea]) {
+      expect(matchAnswer(p, 'james', true).kind).toBe('reject');
+      expect(matchAnswer(p, 'asdfgh', true).kind).toBe('reject');
+    }
+  });
+});
+
+describe('32x32 Pixel Sprites integrity', () => {
+  it('ensures every tier and mascot sprite grid is strictly 32x32', () => {
+    const entries = Object.entries(ALL_SPRITE_GRIDS);
+    expect(entries.length).toBeGreaterThanOrEqual(9);
+    for (const [name, grid] of entries) {
+      expect(grid.length, `Sprite ${name} height`).toBe(32);
+      grid.forEach((row, idx) => {
+        expect(row.length, `Sprite ${name} row ${idx} width`).toBe(32);
+      });
+    }
+  });
+});
+
+describe('Prompt banks integrity & infinite deck scheduling', () => {
+  it('contains >= 240 handcrafted prompts and >= 450 procedural prompts', () => {
+    expect(CURATED_PROMPTS.length).toBeGreaterThanOrEqual(240);
+    expect(PROCEDURAL_PROMPTS.length).toBeGreaterThanOrEqual(450);
+    expect(ALL_PROMPTS.length).toBeGreaterThanOrEqual(730);
+  });
+
+  it('ensures every prompt has unique ID, all 6 tiers covered, and no duplicate answers', () => {
+    const seenPromptIds = new Set<string>();
+    for (const p of ALL_PROMPTS) {
+      expect(p.id.length).toBeGreaterThan(0);
+      expect(seenPromptIds.has(p.id)).toBe(false);
+      seenPromptIds.add(p.id);
+
+      const tierSet = new Set(p.answers.map((a) => a.tier));
+      for (const tid of TIER_IDS) {
+        expect(tierSet.has(tid), `Prompt ${p.id} missing tier ${tid}`).toBe(true);
+      }
+
+      const displaySeen = new Set<string>();
+      for (const a of p.answers) {
+        const k = a.display.toLowerCase();
+        expect(displaySeen.has(k), `Duplicate display "${a.display}" in ${p.id}`).toBe(false);
+        displaySeen.add(k);
+      }
+    }
+  });
+
+  it('produces deterministic daily dives and unique numbered endless dives', () => {
+    const dayA = getDailyDive('2026-12-03');
+    const dayB = getDailyDive('2026-12-03');
+    expect(dayA).toHaveLength(ROUNDS_PER_DIVE);
+    expect(dayA.map((p) => p.id)).toEqual(dayB.map((p) => p.id));
+    expect(dailyDiveNumber('2026-01-01')).toBe(1);
+
+    for (let dive = 1; dive <= 30; dive++) {
+      const rounds = getEndlessDive(dive);
+      expect(rounds).toHaveLength(ROUNDS_PER_DIVE);
+      expect(new Set(rounds.map((r) => r.id)).size).toBe(ROUNDS_PER_DIVE);
+    }
+  });
+
+  it('serves 350+ consecutive non-repeating prompts in Infinite Abyss Marathon mode', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 350; i++) {
+      const { prompt, resetSeen } = getNextMarathonPrompt(seen, true);
+      expect(resetSeen).toBe(false);
+      expect(seen.has(prompt.id)).toBe(false);
+      seen.add(prompt.id);
+    }
+  });
+});
