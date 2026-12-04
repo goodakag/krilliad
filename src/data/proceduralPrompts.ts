@@ -1,4 +1,5 @@
 import type { PromptItem, TierId } from '../engine/types';
+import { normalizePromptCategories } from './categoryOrganizer';
 import { COUNTRIES } from './knowledgeCountries';
 import { ELEMENTS, US_STATES } from './knowledgeElementsStates';
 import { ANIMALS, CAPITALS } from './knowledgeWorld';
@@ -27,25 +28,32 @@ function buildRankedPrompt(
     seen.add(k);
     unique.push(it);
   }
-  if (unique.length < 8) return null;
+  if (unique.length < 10) return null;
 
-  unique.sort((a, b) => a.rank - b.rank || a.display.localeCompare(b.display));
+  // Stable sort by popularity rank (preserves curated icon order on ties, so United States / UK stay in Plankton!)
+  unique.sort((a, b) => a.rank - b.rank);
   const n = unique.length;
 
-  let nKrillion = Math.max(1, Math.round(n * 0.11));
-  let nDeep = Math.max(1, Math.round(n * 0.16));
-  let nRare = Math.max(1, Math.round(n * 0.22));
-  let nPlankton = Math.max(1, Math.round(n * 0.18));
-  let nTooClever = Math.max(1, Math.round(n * 0.11));
+  const rankOneCount = unique.filter((u) => u.rank <= 1).length;
+  // Realistic Krillion depth distribution:
+  // - Plankton: genuine household top picks (includes all rank-1 icons up to 14 on large lists)
+  // - Too Clever: tight decoy band right below plankton (1-5 answers)
+  // - Schooler / Rare / Deep Cut: bulk of the reef
+  // - One in a Krilliad: ultra-rare trench gems (1-10 answers)
+  let nPlankton = Math.min(14, Math.max(2, Math.round(n * 0.14), Math.min(rankOneCount, Math.floor(n * 0.25))));
+  let nTooClever = Math.min(5, Math.max(1, Math.round(n * 0.07)));
+  let nKrillion = Math.min(10, Math.max(1, Math.round(n * 0.09)));
+  let nDeep = Math.max(1, Math.round((n - nPlankton - nTooClever - nKrillion) * 0.24));
+  let nRare = Math.max(1, Math.round((n - nPlankton - nTooClever - nKrillion) * 0.36));
   let nSchooler = n - (nPlankton + nTooClever + nRare + nDeep + nKrillion);
 
   while (nSchooler < 1) {
     if (nRare > 1) {
       nRare -= 1;
-    } else if (nPlankton > 1) {
-      nPlankton -= 1;
     } else if (nDeep > 1) {
       nDeep -= 1;
+    } else if (nPlankton > 1) {
+      nPlankton -= 1;
     } else if (nKrillion > 1) {
       nKrillion -= 1;
     } else if (nTooClever > 1) {
@@ -245,9 +253,17 @@ function generateProceduralPrompts(): PromptItem[] {
   // =========================================================================
   // 2. CHEMICAL ELEMENTS (~70+ prompts)
   // =========================================================================
+  const ELEMENT_ALIASES: Record<string, string[]> = {
+    Aluminum: ['aluminium'],
+    Sulfur: ['sulphur'],
+    Cesium: ['caesium'],
+    Tungsten: ['wolfram'],
+    Mercury: ['quicksilver'],
+  };
+
   const mapEl = (e: (typeof ELEMENTS)[number]): RankedEntry => ({
     display: e.name,
-    aliases: e.name === 'Aluminum' ? ['aluminium'] : undefined,
+    aliases: ELEMENT_ALIASES[e.name],
     quip: `Atomic #${e.num} · Symbol ${e.symbol}`,
     rank: e.rank,
   });
@@ -432,6 +448,7 @@ function generateProceduralPrompts(): PromptItem[] {
   // =========================================================================
   const mapCap = (c: (typeof CAPITALS)[number]): RankedEntry => ({
     display: c.name,
+    aliases: c.aliases,
     rank: c.rank,
   });
 
@@ -985,4 +1002,4 @@ function generateProceduralPrompts(): PromptItem[] {
   return out;
 }
 
-export const PROCEDURAL_PROMPTS: PromptItem[] = generateProceduralPrompts();
+export const PROCEDURAL_PROMPTS: PromptItem[] = normalizePromptCategories(generateProceduralPrompts());

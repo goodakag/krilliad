@@ -1,17 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
-import { addDays, dailyDiveNumber, todayDateString } from '../data/promptDeck';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CANONICAL_CATEGORIES,
+  CATEGORY_META,
+  type CanonicalCategory,
+} from '../data/categoryOrganizer';
+import { addDays, dailyDiveNumber, getCategoryCounts, todayDateString } from '../data/promptDeck';
 import type { CompletedDive, GameMode } from '../engine/types';
+
+export type DiveLogTab = 'endless' | 'categories' | 'daily';
 
 interface DiveLogModalProps {
   open: boolean;
-  initialTab?: 'endless' | 'daily';
+  initialTab?: DiveLogTab;
   currentMode: GameMode;
   currentEndlessNumber: number;
   currentDailyDate: string;
+  activeCategory: CanonicalCategory | null;
   endlessHistory: Record<number, CompletedDive>;
   dailyHistory: Record<string, CompletedDive>;
   onSelectEndless: (num: number) => void;
   onSelectShuffle: () => void;
+  onSelectCategory: (cat: CanonicalCategory) => void;
   onSelectDaily: (dateStr: string) => void;
   onClose: () => void;
 }
@@ -22,16 +31,19 @@ export function DiveLogModal({
   currentMode,
   currentEndlessNumber,
   currentDailyDate,
+  activeCategory,
   endlessHistory,
   dailyHistory,
   onSelectEndless,
   onSelectShuffle,
+  onSelectCategory,
   onSelectDaily,
   onClose,
 }: DiveLogModalProps) {
   const ref = useRef<HTMLDialogElement | null>(null);
-  const [tab, setTab] = useState<'endless' | 'daily'>(initialTab);
+  const [tab, setTab] = useState<DiveLogTab>(initialTab);
   const [pageCount, setPageCount] = useState(42);
+  const catCounts = useMemo(() => getCategoryCounts(), []);
 
   useEffect(() => {
     const dlg = ref.current;
@@ -68,7 +80,11 @@ export function DiveLogModal({
           <div>
             <p className="kr-dialog-eyebrow">DIVE LOG</p>
             <h2 id="kr-divelog-title" className="kr-dialog-title">
-              {tab === 'endless' ? 'THE ENDLESS DIVE' : 'DAILY ARCHIVE'}
+              {tab === 'endless'
+                ? 'THE ENDLESS DIVE'
+                : tab === 'categories'
+                  ? 'BROWSE CATEGORIES'
+                  : 'DAILY ARCHIVE'}
             </h2>
           </div>
           <button
@@ -81,7 +97,7 @@ export function DiveLogModal({
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 6 }}>
           <button
             type="button"
             className={`ds-mode-pill${tab === 'endless' ? ' active' : ''}`}
@@ -92,11 +108,19 @@ export function DiveLogModal({
           </button>
           <button
             type="button"
+            className={`ds-mode-pill${tab === 'categories' ? ' active' : ''}`}
+            style={{ flex: 1 }}
+            onClick={() => setTab('categories')}
+          >
+            CATEGORIES
+          </button>
+          <button
+            type="button"
             className={`ds-mode-pill${tab === 'daily' ? ' active' : ''}`}
             style={{ flex: 1 }}
             onClick={() => setTab('daily')}
           >
-            DAILY ARCHIVE ⟲
+            DAILY ⟲
           </button>
         </div>
 
@@ -121,7 +145,8 @@ export function DiveLogModal({
 
               {Array.from({ length: pageCount }, (_, i) => i + 1).map((num) => {
                 const done = endlessHistory[num];
-                const isCur = currentMode === 'endless' && currentEndlessNumber === num;
+                const isCur =
+                  currentMode === 'endless' && !activeCategory && currentEndlessNumber === num;
                 return (
                   <button
                     key={num}
@@ -133,7 +158,12 @@ export function DiveLogModal({
                     }}
                   >
                     <span style={{ fontSize: 18 }}>#{num}</span>
-                    <span style={{ fontSize: 12, color: done ? 'var(--color-lumen-cyan)' : 'var(--color-drift)' }}>
+                    <span
+                      style={{
+                        fontSize: 12,
+                        color: done ? 'var(--color-lumen-cyan)' : 'var(--color-drift)',
+                      }}
+                    >
                       {done ? `${done.score}` : isCur ? 'NOW' : '···'}
                     </span>
                   </button>
@@ -149,6 +179,44 @@ export function DiveLogModal({
             >
               LOAD MORE DIVES (+35)
             </button>
+          </>
+        ) : tab === 'categories' ? (
+          <>
+            <p className="fathom" style={{ margin: 0 }}>
+              <span>12 curated topics</span>
+              <span className="fathom-depth">tap any category to dive immediately</span>
+            </p>
+            <div className="kr-cat-grid">
+              {CANONICAL_CATEGORIES.map((catId) => {
+                const meta = CATEGORY_META[catId];
+                const count = catCounts[catId] ?? 0;
+                const isCur = activeCategory === catId;
+                return (
+                  <button
+                    key={catId}
+                    type="button"
+                    className={`kr-cat-card${isCur ? ' current' : ''}`}
+                    onClick={() => {
+                      onClose();
+                      onSelectCategory(catId);
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <span style={{ fontSize: 17, color: 'var(--color-foam)' }}>
+                        <span aria-hidden="true" style={{ marginRight: 6 }}>{meta.icon}</span>
+                        {meta.id}
+                      </span>
+                      <span style={{ fontSize: 13, color: 'var(--color-lumen-cyan)' }}>
+                        {count}
+                      </span>
+                    </div>
+                    <span style={{ fontSize: 13, color: 'var(--color-drift)', textAlign: 'left', lineHeight: 1.2 }}>
+                      {meta.blurb}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </>
         ) : (
           <>
@@ -176,7 +244,12 @@ export function DiveLogModal({
                     <span style={{ fontSize: 12, color: 'var(--color-drift)' }}>
                       {dStr.slice(5)}
                     </span>
-                    <span style={{ fontSize: 12, color: done ? 'var(--color-lumen-cyan)' : 'var(--color-drift)' }}>
+                    <span
+                      style={{
+                        fontSize: 12,
+                        color: done ? 'var(--color-lumen-cyan)' : 'var(--color-drift)',
+                      }}
+                    >
                       {done ? `${done.score}` : isCur ? 'NOW' : '···'}
                     </span>
                   </button>

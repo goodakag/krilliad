@@ -12,11 +12,14 @@ export const DEFAULT_PREFS: UserPreferences = {
   lowPowerMode: false,
   reducedMotion: false,
   clearRejectedEntry: false,
-  answerCorrections: true,
+  answerCorrections: false,
   shareLink: false,
   muted: false,
   character: 'krill',
   unlockAllBuddies: false,
+  kevEnabled: false,
+  kevEndpoint: '',
+  kevApiKey: '',
 };
 
 export interface MarathonRecords {
@@ -46,7 +49,19 @@ function safeWrite(key: string, value: unknown): void {
 
 export function loadPreferences(): UserPreferences {
   const saved = safeRead<Partial<UserPreferences>>(PREFS_KEY, {});
-  return { ...DEFAULT_PREFS, ...saved };
+  const merged = { ...DEFAULT_PREFS, ...saved };
+  if (typeof window !== 'undefined') {
+    try {
+      const kevParam = new URLSearchParams(window.location.search).get('kev');
+      if (kevParam && /^https?:\/\//i.test(kevParam.trim())) {
+        merged.kevEnabled = true;
+        merged.kevEndpoint = kevParam.trim();
+      }
+    } catch {
+      // ignore URL parsing errors
+    }
+  }
+  return merged;
 }
 
 export function savePreferences(prefs: UserPreferences): void {

@@ -1,13 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { CANONICAL_CATEGORIES } from '../../data/categoryOrganizer';
 import { CURATED_PROMPTS } from '../../data/curatedPrompts';
 import { PROCEDURAL_PROMPTS } from '../../data/proceduralPrompts';
 import {
   ALL_PROMPTS,
   dailyDiveNumber,
+  getCategoryDive,
   getDailyDive,
   getEndlessDive,
   getNextMarathonPrompt,
 } from '../../data/promptDeck';
+import { adjudicateAnswer } from '../kevJudge';
 import { matchAnswer, normalizeAnswer, phoneticKey } from '../matcher';
 import { ALL_SPRITE_GRIDS } from '../sprites';
 import {
@@ -222,6 +225,71 @@ describe('Answer normalization & fuzzy matcher', () => {
       expect(matchAnswer(p, 'james', true).kind).toBe('reject');
       expect(matchAnswer(p, 'asdfgh', true).kind).toBe('reject');
     }
+
+    // Surnames, multi-word sub-phrases, car nicknames, and two-speed auto-accept
+    const painter = CURATED_PROMPTS.find((p) => p.id === 'cur-painter')!;
+    const cars = CURATED_PROMPTS.find((p) => p.id === 'cur-car-brand')!;
+    const horror = CURATED_PROMPTS.find((p) => p.id === 'cur-horror-movie')!;
+
+    expectResolves(painter, 'picasso', 'Pablo Picasso');
+    expectResolves(painter, 'piccaso', 'Pablo Picasso');
+    expectResolves(painter, 'van gogh', 'Vincent van Gogh');
+    expectResolves(painter, 'van goh', 'Vincent van Gogh');
+    expectResolves(painter, 'da vinci', 'Leonardo da Vinci');
+    expectResolves(cars, 'chevy', 'Chevrolet');
+    expectResolves(cars, 'vw', 'Volkswagen');
+    expectResolves(cars, 'lambo', 'Lamborghini');
+    expectResolves(horror, 'elm street', 'A Nightmare on Elm Street');
+    expectResolves(horror, 'chainsaw massacre', 'Texas Chain Saw Massacre');
+
+    // Smart two-speed default (confirmEveryCorrection = false):
+    // High-certainty 1-edit typo auto-accepts smoothly with correctedFrom; short prefix still asks confirmation
+    const autoHit = matchAnswer(pasta, 'spagetti', false);
+    expect(autoHit.kind).toBe('match');
+    if (autoHit.kind === 'match') {
+      expect(autoHit.entry.display).toBe('Spaghetti');
+      expect(autoHit.correctedFrom).toBe('spagetti');
+    }
+    const prefixConfirm = matchAnswer(supermarket, 'walm', false);
+    expect(prefixConfirm.kind).toBe('correction');
+  });
+
+  it('supports optional Advanced Kev /v1/systemone adjudication only when enabled', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        model: 'kev-4b',
+        answers: {
+          match_bank: { type: 'choice', choice: 'NONE', confidence: 0.9, probabilities: { NONE: 0.95 } },
+          is_valid: { type: 'noul', noul: 0.92 },
+          rarity_tier: { type: 'score', score: 3.8, confidence: 0.7 },
+        },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      // Disabled -> never hits network
+      const offOutcome = await adjudicateAnswer(supermarket, 'Eataly', false, null, 0, {
+        enabled: false,
+        endpoint: 'http://127.0.0.1:8009',
+      });
+      expect(offOutcome.kind).toBe('reject');
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      // Enabled -> uses Kev /v1/systemone
+      const onOutcome = await adjudicateAnswer(supermarket, 'Eataly', false, null, 0, {
+        enabled: true,
+        endpoint: 'http://127.0.0.1:8009',
+      });
+      expect(onOutcome.kind).toBe('match');
+      if (onOutcome.kind === 'match') {
+        expect(onOutcome.entry.display).toBe('Eataly');
+        expect(onOutcome.entry.tier).toBe('deepcut');
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -288,5 +356,27 @@ describe('Prompt banks integrity & infinite deck scheduling', () => {
       expect(seen.has(prompt.id)).toBe(false);
       seen.add(prompt.id);
     }
+  });
+
+  it('organizes every prompt into the 12 clean canonical categories with balanced procedural tiers', () => {
+    const allowed = new Set<string>(CANONICAL_CATEGORIES);
+    for (const p of ALL_PROMPTS) {
+      expect(allowed.has(p.category), `Invalid category "${p.category}" on ${p.id}`).toBe(true);
+    }
+    for (const cat of CANONICAL_CATEGORIES) {
+      const dive = getCategoryDive(cat, new Set());
+      expect(dive.prompts).toHaveLength(ROUNDS_PER_DIVE);
+    }
+    // Verify realistic procedural tier organization
+    const countryAll = PROCEDURAL_PROMPTS.find((p) => p.id === 'proc-country-all')!;
+    const us = countryAll.answers.find((a) => a.display === 'United States')!;
+    expect(us.tier).toBe('plankton');
+    const tooCleverCount = countryAll.answers.filter((a) => a.tier === 'tooclever').length;
+    expect(tooCleverCount).toBeLessThanOrEqual(5);
+
+    const oceanMammals = PROCEDURAL_PROMPTS.find((p) => p.id === 'proc-anim-mammal-ocean')!;
+    const dolphin = oceanMammals.answers.find((a) => a.display === 'Dolphin')!;
+    expect(dolphin.tier).toBe('plankton');
+    expect(oceanMammals.answers.length).toBeGreaterThanOrEqual(20);
   });
 });

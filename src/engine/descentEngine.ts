@@ -149,6 +149,7 @@ export interface DescentEngineHandle {
     totalRounds?: number,
     durationMs?: number,
     mode?: GameMode,
+    category?: string,
   ) => void;
   plunge: (payload: PlungePayload, onDone?: () => void) => void;
   finale: () => void;
@@ -1254,7 +1255,14 @@ export function createDescentEngine(
       targetCamDepth = -45;
     },
 
-    descendToRound(roundIndex, promptText, totalRounds = ROUNDS_PER_DIVE, durationMs = 2400, mode = activeMode) {
+    descendToRound(
+      roundIndex,
+      promptText,
+      totalRounds = ROUNDS_PER_DIVE,
+      durationMs = 2400,
+      mode = activeMode,
+      category?: string,
+    ) {
       activeMode = mode;
       const startDepth = playerDepth;
       ensureWorldDepth(startDepth + 1500);
@@ -1284,7 +1292,10 @@ export function createDescentEngine(
       card.style.animationDelay = '0.45s';
       const roundLabel =
         mode === 'marathon' ? `ABYSS ROUND ${roundIndex + 1}` : `PROMPT ${roundIndex + 1} OF ${totalRounds}`;
-      card.innerHTML = `<div class="rnd">${roundLabel}</div><div class="prompt"></div><div class="hint">▼ rarer answers sink deeper ▼</div>`;
+      card.innerHTML = `<div class="rnd"></div><div class="prompt"></div><div class="hint">▼ rarer answers sink deeper ▼</div>`;
+      card.querySelector('.rnd')!.textContent = category
+        ? `${roundLabel} · ${category.toUpperCase()}`
+        : roundLabel;
       card.querySelector('.prompt')!.textContent = promptText;
       worldEl.appendChild(card);
       cardEl = card;

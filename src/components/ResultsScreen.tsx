@@ -19,8 +19,10 @@ interface ResultsScreenProps {
   results: RoundResult[];
   prompts: PromptItem[];
   isShuffle: boolean;
+  activeCategory: string | null;
   includeShareLink: boolean;
   marathonBestDepth: number;
+  modalOpen?: boolean;
   onNextDive: () => void;
   onReplay: () => void;
   onSwitchMode: (mode: GameMode) => void;
@@ -33,8 +35,10 @@ export function ResultsScreen({
   results,
   prompts,
   isShuffle,
+  activeCategory,
   includeShareLink,
   marathonBestDepth,
+  modalOpen = false,
   onNextDive,
   onReplay,
   onSwitchMode,
@@ -46,6 +50,20 @@ export function ResultsScreen({
   useEffect(() => {
     setCanShare(typeof navigator !== 'undefined' && typeof navigator.share === 'function');
   }, []);
+
+  // Enter key shortcut on Results immediately launches the next dive!
+  useEffect(() => {
+    if (modalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.repeat || e.isComposing) return;
+      const target = e.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(target.tagName)) return;
+      e.preventDefault();
+      onNextDive();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [modalOpen, onNextDive]);
 
   const totalScore = results.reduce((sum, r) => sum + r.score, 0);
   const totalDepth = pointsToDepth(totalScore);
@@ -68,7 +86,6 @@ export function ResultsScreen({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      // fallback textarea copy
       const ta = document.createElement('textarea');
       ta.value = shareText;
       ta.readOnly = true;
@@ -98,9 +115,22 @@ export function ResultsScreen({
       ? `Daily #${gameNumber}${dateStr ? ` · ${dateStr}` : ''}`
       : mode === 'marathon'
         ? `∞ Infinite Abyss · ${results.length} Rounds`
-        : isShuffle
-          ? '∞ Shuffle'
-          : `∞ Endless Dive #${gameNumber}`;
+        : activeCategory
+          ? `∞ ${activeCategory} Dive`
+          : isShuffle
+            ? '∞ Shuffle'
+            : `∞ Endless Dive #${gameNumber}`;
+
+  const nextDiveLabel =
+    mode === 'marathon'
+      ? 'DIVE AGAIN ∞∞ ▶'
+      : mode === 'daily'
+        ? 'START ENDLESS ∞ ▶'
+        : activeCategory
+          ? `NEXT ${activeCategory.toUpperCase()} ▶`
+          : isShuffle
+            ? 'NEXT SHUFFLE ∞ ▶'
+            : `NEXT DIVE #${gameNumber + 1} ▶`;
 
   return (
     <div className="ds-done">
@@ -126,11 +156,31 @@ export function ResultsScreen({
           )}
         </div>
 
+        {/* Instant Top Action Bar: One-Click Next Dive (No Scrolling Needed!) */}
+        <div className="ds-done-cta-row">
+          <button
+            type="button"
+            onClick={onNextDive}
+            className="btn-descend"
+            style={{ flex: 1.5 }}
+          >
+            {nextDiveLabel}
+          </button>
+          <button type="button" onClick={handleCopy} className="btn-quiet" style={{ flex: 0.9 }}>
+            {copied ? 'Copied ✓' : 'Copy'}
+          </button>
+          {canShare && (
+            <button type="button" onClick={handleNativeShare} className="btn-quiet">
+              Share
+            </button>
+          )}
+        </div>
+
         {/* Dive Log Vertical Depth Chart */}
         <div>
           <p className="fathom">
             <span>dive log</span>
-            <span className="fathom-depth">deeper = rarer</span>
+            <span className="fathom-depth">deeper = rarer · press enter for next dive</span>
           </p>
           <div className="kr-chart-scroll">
             <div
@@ -216,18 +266,6 @@ export function ResultsScreen({
           </ul>
         </section>
 
-        {/* Share Buttons */}
-        <div style={{ display: 'flex', gap: 12 }}>
-          <button type="button" onClick={handleCopy} className="btn-descend" style={{ flex: 1 }}>
-            {copied ? 'Copied ✓' : 'Copy result'}
-          </button>
-          {canShare && (
-            <button type="button" onClick={handleNativeShare} className="btn-quiet">
-              Share…
-            </button>
-          )}
-        </div>
-
         {/* Expandable Catch / Answer Sheet */}
         <section>
           <p className="fathom">
@@ -258,7 +296,8 @@ export function ResultsScreen({
                   >
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: 13, color: 'var(--color-drift)', letterSpacing: '0.1em' }}>
-                        ROUND {idx + 1} · {r.promptText}
+                        ROUND {idx + 1}
+                        {prompt ? ` · ${prompt.category.toUpperCase()}` : ''} · {r.promptText}
                       </div>
                       <div style={{ fontSize: 20, marginTop: 2 }}>
                         {r.displayAnswer ? `“${r.displayAnswer}”` : '— Nothing landed —'}
@@ -307,10 +346,10 @@ export function ResultsScreen({
           </ul>
         </section>
 
-        {/* Next / Replay / Mode Switch */}
+        {/* Bottom Next / Replay / Mode Switch */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <button type="button" onClick={onNextDive} className="btn-descend" style={{ width: '100%' }}>
-            {mode === 'marathon' ? 'DIVE AGAIN ∞∞' : mode === 'daily' ? 'PLAY ENDLESS ∞' : 'NEXT DIVE ∞'}
+            {nextDiveLabel}
           </button>
 
           {mode !== 'marathon' && (

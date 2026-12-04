@@ -134,6 +134,40 @@ export function getShuffleDive(seenIds: Set<string>): {
   };
 }
 
+export function getCategoryDive(
+  category: string,
+  seenIds: Set<string>,
+): { prompts: PromptItem[]; resetSeen: boolean } {
+  const pool = ALL_PROMPTS.filter((p) => p.category === category);
+  const effectivePool = pool.length >= ROUNDS_PER_DIVE ? pool : ALL_PROMPTS;
+  let unseen = effectivePool.filter((p) => !seenIds.has(p.id));
+  let resetSeen = false;
+  if (unseen.length < ROUNDS_PER_DIVE) {
+    // Prefer curated prompts from this category first, then procedural
+    unseen = effectivePool;
+    resetSeen = true;
+  }
+  const curatedFirst = unseen.filter((p) => p.source === 'curated');
+  const seed = (Date.now() ^ hashString(`cat:${category}`) ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+  if (curatedFirst.length >= ROUNDS_PER_DIVE) {
+    return { prompts: pickSeededSubset(curatedFirst, ROUNDS_PER_DIVE, seed), resetSeen };
+  }
+  const rest = unseen.filter((p) => p.source !== 'curated');
+  const picked = [
+    ...pickSeededSubset(curatedFirst, curatedFirst.length, seed),
+    ...pickSeededSubset(rest, ROUNDS_PER_DIVE - curatedFirst.length, seed ^ 0x5bd1e995),
+  ].slice(0, ROUNDS_PER_DIVE);
+  return { prompts: picked, resetSeen };
+}
+
+export function getCategoryCounts(): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const p of ALL_PROMPTS) {
+    counts[p.category] = (counts[p.category] ?? 0) + 1;
+  }
+  return counts;
+}
+
 export function getNextMarathonPrompt(
   seenIds: Set<string>,
   preferCuratedFirst = true,

@@ -2,7 +2,7 @@ import type { AnswerEntry, MatchOutcome, PromptItem } from './types';
 
 const LEADING_ARTICLE_RE = /^(?:the|a|an)\s+/i;
 
-// UK <-> US, common lexical spelling equivalences, and unambiguous universal clippings
+// UK <-> US, common lexical spelling equivalences, everyday misspellings, and unambiguous universal clippings
 const SPELLING_CANON: Record<string, string> = {
   flavour: 'flavor',
   flavours: 'flavor',
@@ -28,6 +28,7 @@ const SPELLING_CANON: Record<string, string> = {
   mould: 'mold',
   plough: 'plow',
   sulphur: 'sulfur',
+  caesium: 'cesium',
   tyre: 'tire',
   pyjamas: 'pajamas',
   savoury: 'savory',
@@ -49,13 +50,38 @@ const SPELLING_CANON: Record<string, string> = {
   lasagne: 'lasagna',
   linguini: 'linguine',
   fettucini: 'fettuccine',
+  fetuccini: 'fettuccine',
   ukelele: 'ukulele',
   ukalele: 'ukulele',
   coliseum: 'colosseum',
   pharoah: 'pharaoh',
   expresso: 'espresso',
   orangutang: 'orangutan',
-  // Universal clippings
+  tumeric: 'turmeric',
+  cardamon: 'cardamom',
+  parmesian: 'parmesan',
+  parmesean: 'parmesan',
+  parmasan: 'parmesan',
+  motsarella: 'mozzarella',
+  mozarela: 'mozzarella',
+  mozerella: 'mozzarella',
+  volkswagon: 'volkswagen',
+  chevorlet: 'chevrolet',
+  porshe: 'porsche',
+  hundai: 'hyundai',
+  hyundi: 'hyundai',
+  rasberry: 'raspberry',
+  avacado: 'avocado',
+  cantalope: 'cantaloupe',
+  cantelope: 'cantaloupe',
+  ratatouie: 'ratatouille',
+  wostershire: 'worcestershire',
+  worchestershire: 'worcestershire',
+  shakespear: 'shakespeare',
+  einstien: 'einstein',
+  jurrasic: 'jurassic',
+  terminater: 'terminator',
+  // Universal clippings & nicknames
   sax: 'saxophone',
   synth: 'synthesizer',
   hippo: 'hippopotamus',
@@ -68,6 +94,11 @@ const SPELLING_CANON: Record<string, string> = {
   deli: 'delicatessen',
   limo: 'limousine',
   fridge: 'refrigerator',
+  chevy: 'chevrolet',
+  vw: 'volkswagen',
+  lambo: 'lamborghini',
+  merc: 'mercedes',
+  jag: 'jaguar',
   // Titles / prefixes
   mt: 'mount',
   st: 'saint',
@@ -137,7 +168,6 @@ const IRREGULAR_SINGULAR: Record<string, string> = {
   species: 'species',
 };
 
-// Bidirectional number words & Roman numerals -> canonical Arabic digits
 const NUMBER_TO_DIGIT: Record<string, string> = {
   zero: '0',
   one: '1',
@@ -179,7 +209,6 @@ const NUMBER_TO_DIGIT: Record<string, string> = {
   eighth: '8th',
   ninth: '9th',
   tenth: '10th',
-  // Roman numerals (exclude "i" and "v" and "x" to avoid collisions with letters)
   ii: '2',
   iii: '3',
   iv: '4',
@@ -191,219 +220,80 @@ const NUMBER_TO_DIGIT: Record<string, string> = {
   xii: '12',
 };
 
+const SURNAME_PARTICLES = new Set([
+  'van',
+  'von',
+  'da',
+  'de',
+  'del',
+  'della',
+  'di',
+  'du',
+  'la',
+  'le',
+  'el',
+  'al',
+  'af',
+  'ben',
+  'ibn',
+  'st',
+  'saint',
+  'san',
+  'santa',
+  'mc',
+  'mac',
+]);
+
 // Generic trailing/leading qualifiers people naturally add or omit
-// Safety: coreMap marks any stripped form shared by 2+ entries in the same prompt as AMBIGUOUS.
 const GENERIC_QUALIFIERS = new Set([
-  'market',
-  'markets',
-  'supermarket',
-  'supermarkets',
-  'grocery',
-  'groceries',
-  'store',
-  'stores',
-  'superstore',
-  'superstores',
-  'hypermarket',
-  'pharmacy',
-  'drugstore',
-  'food',
-  'foods',
-  'fresh',
-  'farm',
-  'farms',
-  'farmer',
-  'farmers',
-  'company',
-  'co',
-  'corp',
-  'inc',
-  'brand',
-  'chain',
-  'restaurant',
-  'restaurants',
-  'cafe',
-  'coffee',
-  'house',
-  'shop',
-  'shoppe',
-  'wholesale',
-  'club',
-  'supercenter',
-  'express',
-  'pizza',
-  'burger',
-  'burgers',
-  'chicken',
-  'taco',
-  'tacos',
-  'sub',
-  'subs',
-  'sandwich',
-  'sandwiches',
-  'donut',
-  'donuts',
-  'doughnut',
-  'doughnuts',
-  'wing',
-  'wings',
-  'bakery',
-  'bagel',
-  'bagels',
-  'grill',
-  'kitchen',
-  'diner',
-  'bistro',
-  'tavern',
-  'pub',
-  'pasta',
-  'noodle',
-  'noodles',
-  'cheese',
-  'soup',
-  'bread',
-  'cake',
-  'pie',
-  'tea',
-  'soda',
-  'cola',
-  'drink',
-  'sauce',
-  'dressing',
-  'salad',
-  'pepper',
-  'chili',
-  'spice',
-  'herb',
-  'fruit',
-  'berry',
-  'vegetable',
-  'fish',
-  'bird',
-  'dog',
-  'cat',
-  'snake',
-  'lizard',
-  'spider',
-  'beetle',
-  'tree',
-  'flower',
-  'plant',
-  'animal',
-  'creature',
-  'monster',
-  'dinosaur',
-  'movie',
-  'film',
-  'game',
-  'boardgame',
-  'videogame',
-  'show',
-  'song',
-  'band',
-  'sport',
-  'dance',
-  'style',
-  'instrument',
-  'river',
-  'lake',
-  'mount',
-  'mountain',
-  'desert',
-  'sea',
-  'ocean',
-  'island',
-  'city',
-  'park',
-  'museum',
-  'stadium',
-  'arena',
-  'bridge',
-  'tower',
-  'palace',
-  'castle',
-  'cathedral',
-  'temple',
-  'hotel',
-  'hotels',
-  'resort',
-  'resorts',
-  'inn',
-  'watch',
-  'watches',
-  'bar',
-  'candy',
-  'chocolate',
-  'cereal',
-  'ice',
-  'cream',
-  'flavor',
-  'hat',
-  'shoe',
-  'shoes',
-  'knot',
-  'cloud',
-  'clouds',
-  'rock',
-  'mineral',
-  'stone',
-  'gem',
-  'gemstone',
-  'constellation',
-  'star',
-  'moon',
-  'probe',
-  'telescope',
-  'spacecraft',
-  'mission',
-  'ship',
-  'boat',
-  'vessel',
-  'battle',
-  'war',
-  'festival',
-  'holiday',
-  'day',
-  'cup',
-  'trophy',
-  'prize',
-  'award',
-  'phobia',
-  'language',
-  'app',
-  'platform',
-  'console',
-  'system',
-  'character',
-  'villain',
-  'hero',
-  'god',
-  'goddess',
-  'play',
-  'novel',
-  'book',
-  'album',
-  'edition',
-  'classic',
-  'original',
+  'market', 'markets', 'supermarket', 'supermarkets', 'grocery', 'groceries',
+  'store', 'stores', 'superstore', 'superstores', 'hypermarket', 'pharmacy',
+  'drugstore', 'food', 'foods', 'fresh', 'farm', 'farms', 'farmer', 'farmers',
+  'company', 'co', 'corp', 'inc', 'brand', 'chain', 'restaurant', 'restaurants',
+  'cafe', 'coffee', 'house', 'shop', 'shoppe', 'wholesale', 'club', 'supercenter',
+  'express', 'pizza', 'burger', 'burgers', 'chicken', 'taco', 'tacos', 'sub',
+  'subs', 'sandwich', 'sandwiches', 'donut', 'donuts', 'doughnut', 'doughnuts',
+  'wing', 'wings', 'bakery', 'bagel', 'bagels', 'grill', 'kitchen', 'diner',
+  'bistro', 'tavern', 'pub', 'pasta', 'noodle', 'noodles', 'cheese', 'soup',
+  'bread', 'cake', 'pie', 'tea', 'soda', 'cola', 'drink', 'sauce', 'dressing',
+  'salad', 'pepper', 'chili', 'spice', 'herb', 'fruit', 'berry', 'vegetable',
+  'fish', 'bird', 'dog', 'cat', 'snake', 'lizard', 'spider', 'beetle', 'tree',
+  'flower', 'plant', 'animal', 'creature', 'monster', 'dinosaur', 'movie', 'film',
+  'game', 'boardgame', 'videogame', 'show', 'song', 'band', 'sport', 'dance',
+  'style', 'instrument', 'river', 'lake', 'mount', 'mountain', 'desert', 'sea',
+  'ocean', 'island', 'city', 'park', 'museum', 'stadium', 'arena', 'bridge',
+  'tower', 'palace', 'castle', 'cathedral', 'temple', 'hotel', 'hotels', 'resort',
+  'resorts', 'inn', 'watch', 'watches', 'bar', 'candy', 'chocolate', 'cereal',
+  'ice', 'cream', 'flavor', 'hat', 'shoe', 'shoes', 'knot', 'cloud', 'clouds',
+  'rock', 'mineral', 'stone', 'gem', 'gemstone', 'constellation', 'star', 'moon',
+  'probe', 'telescope', 'spacecraft', 'mission', 'ship', 'boat', 'vessel',
+  'battle', 'war', 'festival', 'holiday', 'day', 'cup', 'trophy', 'prize',
+  'award', 'phobia', 'language', 'app', 'platform', 'console', 'system',
+  'character', 'villain', 'hero', 'god', 'goddess', 'play', 'novel', 'book',
+  'album', 'edition', 'classic', 'original', 'project', 'later', 'part',
 ]);
 
 const STOP_WORDS = new Set([
-  'the',
-  'a',
-  'an',
-  'of',
-  'and',
-  'in',
-  'on',
-  'at',
-  'to',
-  'de',
-  'la',
-  'le',
-  'du',
-  'el',
-  'al',
+  'the', 'a', 'an', 'of', 'and', 'in', 'on', 'at', 'to', 'for', 'from', 'by',
+  'de', 'la', 'le', 'du', 'el', 'al', 'with',
+]);
+
+// Words that are too generic to ever act as a solo sub-phrase match
+const NON_DISTINCTIVE_TOKENS = new Set([
+  ...STOP_WORDS,
+  ...GENERIC_QUALIFIERS,
+  'black', 'white', 'red', 'blue', 'green', 'yellow', 'gold', 'golden', 'silver',
+  'dark', 'light', 'big', 'little', 'small', 'great', 'super', 'ultra', 'mega',
+  'new', 'old', 'north', 'south', 'east', 'west', 'royal', 'king', 'queen',
+  'american', 'french', 'italian', 'spanish', 'german', 'british', 'english',
+  'chinese', 'japanese', 'korean', 'indian', 'mexican', 'african', 'european',
+  'asian', 'australian', 'russian', 'greek', 'roman', 'irish', 'scottish',
+  'sweet', 'sour', 'hot', 'cold', 'wild', 'giant', 'mini', 'baby', 'double',
+  'triple', 'first', 'second', 'third', 'last', 'final', 'world', 'land',
+  'man', 'woman', 'boy', 'girl', 'captain', 'doctor', 'mister', 'master',
+  'george', 'john', 'james', 'william', 'robert', 'charles', 'thomas', 'henry',
+  'paul', 'peter', 'david', 'michael', 'richard', 'edward', 'frank', 'andrew',
+  'mary', 'anna', 'jean', 'louis', 'pierre', 'pablo', 'claude', 'vincent',
 ]);
 
 // QWERTY physical key coordinates (row, col with staggered row offsets)
@@ -424,7 +314,6 @@ const PHONETIC_PAIR_SET = new Set([
   'kx', 'xk', 'kq', 'qk', 'cq', 'qc', 'fp', 'pf',
 ]);
 
-// Same-class vowel pairs (front: e/i/y, back: o/u, open: a/e/u in unstressed syllables)
 const CLOSE_VOWEL_PAIR_SET = new Set([
   'ei', 'ie', 'ey', 'ye', 'iy', 'yi',
   'ou', 'uo',
@@ -447,10 +336,8 @@ function substitutionCost(a: string, b: string, isFirstChar: boolean): number {
 
   let cost: number;
   if (kDist <= 1.28) {
-    // Immediate QWERTY neighbor including staggered diagonal neighbors (s/e, d/r, f/t, g/y, h/u, j/i, k/o, l/p)
     cost = 0.44;
   } else if (bothVowels) {
-    // Same-class vowel pairs (e/i/y, o/u) are cheaper than distant vowel swaps (e/o, i/o)
     cost = CLOSE_VOWEL_PAIR_SET.has(pair) ? 0.44 : 0.68;
   } else if (phoneticPair) {
     cost = 0.5;
@@ -460,7 +347,6 @@ function substitutionCost(a: string, b: string, isFirstChar: boolean): number {
     cost = 1.15;
   }
 
-  // First letter is rarely mistyped unless QWERTY neighbor or phonetic twin (c/k, c/s, f/p, g/j)
   if (isFirstChar && !phoneticPair && kDist > 1.28) {
     cost += 0.38;
   }
@@ -469,15 +355,12 @@ function substitutionCost(a: string, b: string, isFirstChar: boolean): number {
 
 function insertionOrDeletionCost(str: string, idx: number): number {
   const ch = str[idx];
-  // Doubled letter omission/insertion (e.g. brocoli/broccoli, spagetti/spaghetti, ches/chess, capucino/cappuccino)
   if ((idx > 0 && str[idx - 1] === ch) || (idx + 1 < str.length && str[idx + 1] === ch)) {
-    return 0.26;
+    return 0.25;
   }
-  // Silent / weak 'h' after g, p, c, r, t, w, s, d, k (spaghetti, chihuahua, piranha, rhythm, yogurt)
   if (ch === 'h' && idx > 0 && /[gpcrtwsdk]/.test(str[idx - 1])) {
     return 0.32;
   }
-  // Silent leading p before t/s (pterodactyl, psychology), k before n, w before r, g before n
   if (
     idx === 0 &&
     idx + 1 < str.length &&
@@ -488,17 +371,14 @@ function insertionOrDeletionCost(str: string, idx: number): number {
   ) {
     return 0.32;
   }
-  // Space insertion/deletion
   if (ch === ' ') return 0.2;
-  // Medial vowel omission/insertion (e.g. catn/catan, sqid/squid, walrs/walrus, devl/devil, choclate/chocolate)
   if (VOWELS.has(ch) && idx > 0 && idx < str.length - 1) {
-    return 0.54;
+    return 0.52;
   }
-  // Trailing silent 'e' or final vowel (e.g. flut/flute, obo/oboe, pian/piano, creme/crem)
   if (VOWELS.has(ch) && idx === str.length - 1 && str.length >= 4) {
-    return 0.5;
+    return 0.48;
   }
-  return 0.94;
+  return 0.92;
 }
 
 /**
@@ -524,7 +404,6 @@ export function weightedEditDistance(a: string, b: string): number {
       const insCost = dp[i][j - 1] + insertionOrDeletionCost(b, j - 1);
       const subCost = dp[i - 1][j - 1] + substitutionCost(a[i - 1], b[j - 1], i === 1 && j === 1);
       let val = Math.min(delCost, insCost, subCost);
-      // Adjacent character transposition (e.g. "zues", "alid", "ldil", "hrap", "riks", "freind")
       if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
         val = Math.min(val, dp[i - 2][j - 2] + 0.42);
       }
@@ -547,7 +426,6 @@ export function normalizeAnswer(raw: string): string {
     .toLowerCase()
     .replace(/&/g, ' and ')
     .replace(/\+/g, ' and ')
-    // Normalize "'n'", "'n ", " n " conjunctions (e.g. "Stop 'n Shop", "In-N-Out", "Steak 'n Shake", "Mac n Cheese")
     .replace(/(?<=[a-z0-9])['’`\- ]+n['’`\- ]+(?=[a-z0-9])/g, ' and ')
     .replace(/['’`]/g, '')
     .replace(/[^a-z0-9\s]/g, ' ')
@@ -559,10 +437,6 @@ export function stripArticle(norm: string): string {
   return norm.replace(LEADING_ARTICLE_RE, '').trim();
 }
 
-/**
- * Splits glued letter-digit boundaries ("connect4" -> "connect 4", "7eleven" -> "7 eleven")
- * and canonicalizes number words + Roman numerals -> digits ("connect four" -> "connect 4").
- */
 function normalizeNumbers(norm: string): string {
   const splitDigits = norm
     .replace(/([a-z])(\d)/g, '$1 $2')
@@ -609,11 +483,6 @@ export function normalizeSingular(norm: string): string {
     .join(' ');
 }
 
-/**
- * Preserves trailing -s on words (critical for proper nouns / short -s words like
- * "Ares", "Chess", "Drums", "Mars", "Jaws", "Loblaws", "Sobeys") while applying
- * spelling & number canonicalization.
- */
 function normalizeKeepRawPlural(norm: string): string {
   return normalizeNumbers(norm)
     .split(' ')
@@ -634,10 +503,6 @@ function compactForm(norm: string): string {
   return norm.replace(/\s+/g, '');
 }
 
-/**
- * Strips generic category nouns (e.g., "market", "pizza", "lizard", "mount", "cheese")
- * when at least one substantive token remains.
- */
 function stripGenericQualifiers(norm: string): string {
   const tokens = norm.split(' ').filter(Boolean);
   if (tokens.length <= 1) return norm;
@@ -647,48 +512,41 @@ function stripGenericQualifiers(norm: string): string {
 }
 
 /**
- * 3-vowel-class Metaphone-Plus phonetic encoder (primary English + borrowed).
- * Distinguishes back vowels (O = o/u), front vowels (E = e/i/y), and open vowels (A = a)
- * so real phonetic twins match ("floot"="flute", "aris"="ares", "zukeeni"="zucchini",
- * "chiwawa"="chihuahua") while distinct words stay apart ("bear"!="boar").
+ * 3-vowel-class Double-Metaphone-Plus phonetic encoder (English + borrowed Italian/Greek/Spanish/German/French).
  */
 function encodeWordPhonetic(raw: string, alt: boolean): string {
   let w = SPELLING_CANON[raw] ?? raw;
   if (w.length <= 2) return w;
 
-  // Silent starting clusters
   w = w
     .replace(/^(?:kn|gn|pn|ps|pt)/, (m) => m[1])
     .replace(/^wr/, 'r')
     .replace(/^wh/, 'w')
     .replace(/^x/, 's');
 
-  // Drop silent trailing 'e' on >= 4-letter words before vowel class collapse
   if (w.length >= 4 && w.endsWith('e') && !/(?:ee|ie|oe|ye|ae)$/.test(w)) {
     w = w.slice(0, -1);
   }
 
-  // Digraphs & borrowed-language rules
   w = w
     .replace(/tch/g, 'X')
     .replace(/sch/g, 'X')
     .replace(/ph/g, 'f')
     .replace(/ck/g, 'k')
-    .replace(/cch/g, 'k') // zucchini, gnocchi
-    .replace(/gu(?=[aeiouy])/g, 'gw') // iguana -> igwana
-    .replace(/hu(?=[aeiouy])/g, 'w') // chihuahua -> chiwawa
-    .replace(/qu/g, alt ? 'k' : 'kw'); // quinoa/quiche vs squid
+    .replace(/cch/g, 'k')
+    .replace(/gu(?=[aeiouy])/g, 'gw')
+    .replace(/hu(?=[aeiouy])/g, 'w')
+    .replace(/qu/g, alt ? 'k' : 'kw');
 
   if (alt) {
-    // Alternate Italian / Greek / Spanish / French pronunciation layer
     w = w
-      .replace(/cc(?=[eiy])/g, 'X') // cappuccino, fettuccine, focaccia
-      .replace(/c(?=[eiy])/g, 'X') // cello -> chelo, ciabatta
-      .replace(/gn(?=[aeiouy])/g, 'n') // gnocchi -> noki, lasagna
-      .replace(/ny(?=[aou])/g, 'n') // nyoki -> gnocchi
-      .replace(/ch/g, 'k') // tyche -> tike, chameleon, chord, orchid, loch
-      .replace(/(?<=[ia])ll(?=[ao])|(?<=e)ll(?=a)/g, 'y') // tortilla, quesadilla, paella
-      .replace(/j/g, 'h'); // jalapeno -> halapeno
+      .replace(/cc(?=[eiy])/g, 'X')
+      .replace(/c(?=[eiy])/g, 'X')
+      .replace(/gn(?=[aeiouy])/g, 'n')
+      .replace(/ny(?=[aou])/g, 'n')
+      .replace(/ch/g, 'k')
+      .replace(/(?<=[ia])ll(?=[ao])|(?<=e)ll(?=a)/g, 'y')
+      .replace(/j/g, 'h');
   } else {
     w = w
       .replace(/sc(?=[eiy])/g, 's')
@@ -703,7 +561,7 @@ function encodeWordPhonetic(raw: string, alt: boolean): string {
   w = w
     .replace(/c/g, 'k')
     .replace(/gh(?=[aeiouy])/g, 'g')
-    .replace(/gh/g, '') // spaghetti, dough, night
+    .replace(/gh/g, '')
     .replace(/kn/g, 'n')
     .replace(/mb$/g, 'm')
     .replace(/x/g, 'ks')
@@ -714,16 +572,14 @@ function encodeWordPhonetic(raw: string, alt: boolean): string {
     .replace(/rh/g, 'r')
     .replace(/h/g, '');
 
-  // 3-vowel-class normalization
   w = w
-    .replace(/oe$/g, 'O') // dingoe, banjoe, heroe, potatoe -> "oh"
+    .replace(/oe$/g, 'O')
     .replace(/oo|ou|ow(?=[a-z])|au|ew|ue|ui/g, 'O')
     .replace(/ee|ea|ie|ei|ae|oe/g, 'E')
     .replace(/[ou]+/g, 'O')
     .replace(/[eiy]+/g, 'E')
     .replace(/a+/g, 'A');
 
-  // Collapse repeated consecutive characters
   w = w.replace(/(.)\1+/g, '$1');
   return w;
 }
@@ -744,12 +600,6 @@ function phoneticAltKey(norm: string): string {
     .join(' ');
 }
 
-/**
- * Consonant skeleton: preserves a leading 'V' if vowel-initial, then emits only
- * canonical phonetic consonants (deduplicated).
- * Catches vowel omissions & insertions cleanly ("catn"="catan", "sqid"="squid",
- * "walrs"="walrus", "lidel"="lidl", "trget"="target", "hefestus"="hephaestus").
- */
 function consonantSkeleton(phonStr: string): string {
   return phonStr
     .split(' ')
@@ -854,7 +704,6 @@ function firstInitialCompatible(a: string, b: string): boolean {
   if (!a || !b) return false;
   if (a[0] === b[0]) return true;
   if (PHONETIC_PAIR_SET.has(a[0] + b[0])) return true;
-  // Silent-leading letter pairs (kn->n, gn->n, pn->n, ps->s, pt->t, wr->r, x->z/s, h->vowel)
   if ((b.startsWith('kn') || b.startsWith('gn') || b.startsWith('pn')) && a[0] === 'n') return true;
   if ((a.startsWith('kn') || a.startsWith('gn') || a.startsWith('pn')) && b[0] === 'n') return true;
   if (b.startsWith('pt') && a[0] === 't') return true;
@@ -871,6 +720,51 @@ function firstInitialCompatible(a: string, b: string): boolean {
   return false;
 }
 
+/**
+ * Extracts distinctive sub-phrases (surnames, particle-surnames like "van gogh"/"da vinci",
+ * 2-word spans like "elm street"/"chainsaw massacre"/"28 days", and unique long tokens)
+ * from multi-word answers so players naturally typing short forms match seamlessly.
+ */
+function extractDistinctiveSubPhrases(norm: string): string[] {
+  const tokens = norm.split(' ').filter(Boolean);
+  if (tokens.length < 2) return [];
+  const out = new Set<string>();
+
+  // 1) Trailing surname (e.g. "Pablo Picasso" -> "picasso", "Claude Monet" -> "monet")
+  const last = tokens[tokens.length - 1];
+  if (last.length >= 4 && !NON_DISTINCTIVE_TOKENS.has(last)) {
+    out.add(last);
+  }
+
+  // 2) Particle + surname (e.g. "Vincent van Gogh" -> "van gogh", "Leonardo da Vinci" -> "da vinci")
+  if (tokens.length >= 3) {
+    const prev = tokens[tokens.length - 2];
+    if (SURNAME_PARTICLES.has(prev) && last.length >= 3) {
+      out.add(`${prev} ${last}`);
+    }
+  }
+
+  // 3) Contiguous 2-word spans where at least one token is distinctive
+  for (let i = 0; i < tokens.length - 1; i++) {
+    const a = tokens[i];
+    const b = tokens[i + 1];
+    if (STOP_WORDS.has(a) && STOP_WORDS.has(b)) continue;
+    const span = `${a} ${b}`;
+    if (span.length >= 6 && (!NON_DISTINCTIVE_TOKENS.has(a) || !NON_DISTINCTIVE_TOKENS.has(b))) {
+      out.add(span);
+    }
+  }
+
+  // 4) Distinctive solo tokens >= 6 chars (e.g. "shawshank", "vesuvius", "kilimanjaro", "babadook")
+  for (const tok of tokens) {
+    if (tok.length >= 6 && !NON_DISTINCTIVE_TOKENS.has(tok)) {
+      out.add(tok);
+    }
+  }
+
+  return Array.from(out);
+}
+
 interface CandidateKey {
   key: string;
   compact: string;
@@ -883,12 +777,14 @@ interface CandidateKey {
   bigrams: Set<string>;
   trigrams: Set<string>;
   entry: AnswerEntry;
+  isSubPhrase?: boolean;
 }
 
 interface IndexedPrompt {
   exactMap: Map<string, AnswerEntry>;
   compactMap: Map<string, AnswerEntry>;
   coreMap: Map<string, AnswerEntry | 'AMBIGUOUS'>;
+  subPhraseMap: Map<string, AnswerEntry | 'AMBIGUOUS'>;
   candidates: CandidateKey[];
 }
 
@@ -901,17 +797,45 @@ function getIndexedPrompt(prompt: PromptItem): IndexedPrompt {
   const exactMap = new Map<string, AnswerEntry>();
   const compactMap = new Map<string, AnswerEntry>();
   const coreMap = new Map<string, AnswerEntry | 'AMBIGUOUS'>();
+  const subPhraseMap = new Map<string, AnswerEntry | 'AMBIGUOUS'>();
   const candidates: CandidateKey[] = [];
   const seenCandidateKeys = new Set<string>();
 
-  const registerCore = (core: string, entry: AnswerEntry) => {
-    if (core.length < 3) return;
-    const prev = coreMap.get(core);
+  const registerUnique = (
+    map: Map<string, AnswerEntry | 'AMBIGUOUS'>,
+    key: string,
+    entry: AnswerEntry,
+  ) => {
+    if (key.length < 3) return;
+    const prev = map.get(key);
     if (!prev) {
-      coreMap.set(core, entry);
+      map.set(key, entry);
     } else if (prev !== entry) {
-      coreMap.set(core, 'AMBIGUOUS');
+      map.set(key, 'AMBIGUOUS');
     }
+  };
+
+  const addCandidate = (key: string, entry: AnswerEntry, isSubPhrase = false) => {
+    if (!key || seenCandidateKeys.has(`${entry.display}::${key}`)) return;
+    seenCandidateKeys.add(`${entry.display}::${key}`);
+    const compact = compactForm(key);
+    const phon = phoneticKey(key);
+    const phonAlt = phoneticAltKey(key);
+    const tokens = key.split(' ').filter((t) => t && !STOP_WORDS.has(t));
+    candidates.push({
+      key,
+      compact,
+      phonetic: phon,
+      phoneticCompact: compactForm(phon),
+      phoneticAltCompact: compactForm(phonAlt),
+      skeleton: consonantSkeleton(phon),
+      skeletonAlt: consonantSkeleton(phonAlt),
+      tokens: tokens.length > 0 ? tokens : key.split(' ').filter(Boolean),
+      bigrams: charNgrams(compact, 2),
+      trigrams: charNgrams(compact, 3),
+      entry,
+      isSubPhrase,
+    });
   };
 
   const registerKey = (rawKey: string, entry: AnswerEntry) => {
@@ -946,42 +870,31 @@ function getIndexedPrompt(prompt: PromptItem): IndexedPrompt {
     }
 
     if (stripped && stripped !== singNoArt) {
-      registerCore(stripped, entry);
-      registerCore(compactForm(stripped), entry);
+      registerUnique(coreMap, stripped, entry);
+      registerUnique(coreMap, compactForm(stripped), entry);
     }
     if (strippedRaw && strippedRaw !== keepPlural) {
-      registerCore(strippedRaw, entry);
-      registerCore(compactForm(strippedRaw), entry);
+      registerUnique(coreMap, strippedRaw, entry);
+      registerUnique(coreMap, compactForm(strippedRaw), entry);
     }
-    registerCore(singNoArt, entry);
-    registerCore(keepPlural, entry);
+    registerUnique(coreMap, singNoArt, entry);
+    registerUnique(coreMap, keepPlural, entry);
 
-    // Register BOTH raw-plural and singular forms as fuzzy candidates
-    // (critical so "Ares", "Chess", "Drums", "Walrus", "Loblaws" keep their real length & spelling)
+    // Extract distinctive sub-phrases (unique surnames, 2-word spans, long unique words)
+    for (const sub of extractDistinctiveSubPhrases(keepPlural)) {
+      registerUnique(subPhraseMap, sub, entry);
+      const comp = compactForm(sub);
+      if (comp.length >= 5) registerUnique(subPhraseMap, comp, entry);
+      const singSub = normalizeSingular(sub);
+      if (singSub && singSub !== sub) registerUnique(subPhraseMap, singSub, entry);
+    }
+
     const fuzzyForms = new Set<string>([keepPlural, singNoArt, noArt]);
     if (noConn && noConn !== singNoArt) fuzzyForms.add(noConn);
     if (stripped && stripped.length >= 4) fuzzyForms.add(stripped);
 
     for (const key of fuzzyForms) {
-      if (!key || seenCandidateKeys.has(`${entry.display}::${key}`)) continue;
-      seenCandidateKeys.add(`${entry.display}::${key}`);
-      const compact = compactForm(key);
-      const phon = phoneticKey(key);
-      const phonAlt = phoneticAltKey(key);
-      const tokens = key.split(' ').filter((t) => t && !STOP_WORDS.has(t));
-      candidates.push({
-        key,
-        compact,
-        phonetic: phon,
-        phoneticCompact: compactForm(phon),
-        phoneticAltCompact: compactForm(phonAlt),
-        skeleton: consonantSkeleton(phon),
-        skeletonAlt: consonantSkeleton(phonAlt),
-        tokens: tokens.length > 0 ? tokens : key.split(' ').filter(Boolean),
-        bigrams: charNgrams(compact, 2),
-        trigrams: charNgrams(compact, 3),
-        entry,
-      });
+      addCandidate(key, entry, false);
     }
   };
 
@@ -994,7 +907,16 @@ function getIndexedPrompt(prompt: PromptItem): IndexedPrompt {
     }
   }
 
-  const indexed = { exactMap, compactMap, coreMap, candidates };
+  // Promote UNAMBIGUOUS sub-phrases (e.g., "picasso", "van gogh", "da vinci", "shawshank", "elm street")
+  // into the fuzzy candidate pool so typos on surnames/short titles autocorrect too!
+  for (const [phrase, target] of subPhraseMap.entries()) {
+    if (target === 'AMBIGUOUS') continue;
+    if (phrase.length >= 5) {
+      addCandidate(phrase, target, true);
+    }
+  }
+
+  const indexed = { exactMap, compactMap, coreMap, subPhraseMap, candidates };
   promptIndexCache.set(prompt, indexed);
   return indexed;
 }
@@ -1085,17 +1007,12 @@ interface ScoredCandidate {
   phonExact: boolean;
   firstAgree: boolean;
   keyLen: number;
+  isSubPhrase: boolean;
 }
 
-/**
- * Multi-signal client-side autocorrect scorer:
- *  - Keyboard-staggered, phonetic, and doubled-letter weighted edit distance
- *  - 3-vowel-class Double-Metaphone-Plus + consonant skeleton alignment
- *  - Exact short-word transposition, doubled-letter, 1-char deletion, and 2-swap anagram rules
- *  - Character n-gram Dice overlap (scaled cleanly by length so 4-letter swaps aren't penalized)
- *  - Multi-word token alignment
- *  - Strict anti-false-positive guards ("lowes"!="loblaws", "bear"!="boar", "iran"!="iraq")
- */
+const SHORT_WORD_BLOCKLIST =
+  /^(bass|cat|dog|car|bar|bat|hat|rat|pan|pen|pin|pot|lot|hot|rot|cot|dot|got|not|bit|fit|hit|kit|lit|pit|sit|wit|big|dig|fig|gig|jig|pig|rig|wig|bag|gag|lag|nag|rag|sag|tag|wag|bad|dad|fad|had|lad|mad|pad|rad|sad|bed|fed|led|red|wed|bet|get|jet|let|met|net|pet|set|vet|wet|yet)$/;
+
 function evaluateCandidate(probe: ProbeBundle, cand: CandidateKey): ScoredCandidate | null {
   const pLen = probe.compact.length;
   const cLen = cand.compact.length;
@@ -1103,9 +1020,9 @@ function evaluateCandidate(probe: ProbeBundle, cand: CandidateKey): ScoredCandid
   const maxLen = Math.max(pLen, cLen);
 
   // Ultra-short 3-char probe: ONLY match 4-char answer with silent trailing 'e' or doubled end
-  // (e.g., "obo"->"oboe", "clu"->"clue", "bas"->"bass"). Never fuzzy-match arbitrary 3-char words.
   if (pLen < 4 || cLen < 4) {
     if (
+      !cand.isSubPhrase &&
       pLen === 3 &&
       cLen === 4 &&
       (cand.compact === `${probe.compact}e` || cand.compact === `${probe.compact}${probe.compact[2]}`)
@@ -1118,10 +1035,15 @@ function evaluateCandidate(probe: ProbeBundle, cand: CandidateKey): ScoredCandid
         phonExact: true,
         firstAgree: true,
         keyLen: cLen,
+        isSubPhrase: false,
       };
     }
-    // 4-char doubled-letter typo of 3-char answer ("unoo"->"uno")
-    if (pLen === 4 && cLen === 3 && damerauLevenshtein(probe.compact, cand.compact) === 1) {
+    if (
+      !cand.isSubPhrase &&
+      pLen === 4 &&
+      cLen === 3 &&
+      damerauLevenshtein(probe.compact, cand.compact) === 1
+    ) {
       const wD = weightedEditDistance(probe.compact, cand.compact);
       if (wD <= 0.3 && probe.compact[0] === cand.compact[0]) {
         return {
@@ -1132,15 +1054,15 @@ function evaluateCandidate(probe: ProbeBundle, cand: CandidateKey): ScoredCandid
           phonExact: true,
           firstAgree: true,
           keyLen: cLen,
+          isSubPhrase: false,
         };
       }
     }
     return null;
   }
 
-  // Quick length-ratio pre-filter
   if (minLen / maxLen < 0.56) return null;
-  if (Math.abs(pLen - cLen) > Math.max(2, Math.ceil(maxLen * 0.35))) {
+  if (Math.abs(pLen - cLen) > Math.max(2, Math.ceil(maxLen * 0.36))) {
     return null;
   }
 
@@ -1148,7 +1070,6 @@ function evaluateCandidate(probe: ProbeBundle, cand: CandidateKey): ScoredCandid
   const rawDist = damerauLevenshtein(probe.compact, cand.compact);
   const firstAgree = firstInitialCompatible(probe.compact, cand.compact);
 
-  // Phonetic & skeleton agreement across primary + alternate encodings
   const phonExact =
     (probe.phonCompact.length >= 2 &&
       (probe.phonCompact === cand.phoneticCompact ||
@@ -1169,6 +1090,14 @@ function evaluateCandidate(probe: ProbeBundle, cand: CandidateKey): ScoredCandid
     cLen === pLen + 1 && isSubsequence(probe.compact, cand.compact) && probe.compact[0] === cand.compact[0];
   const singleInsertion =
     pLen === cLen + 1 && isSubsequence(cand.compact, probe.compact) && probe.compact[0] === cand.compact[0];
+  // 2-char deletion subsequence on >= 6-char target (e.g. "banna"->"banana", "peproni"->"pepperoni", "avacdo"->"avocado", "asparags"->"asparagus")
+  const doubleVowelDrop =
+    cLen >= 6 &&
+    cLen === pLen + 2 &&
+    rawDist === 2 &&
+    wDist <= 1.55 &&
+    probe.compact[0] === cand.compact[0] &&
+    isSubsequence(probe.compact, cand.compact);
   const twoSwapAnagram =
     maxLen >= 5 && rawDist === 2 && firstAgree && sameCharBag(probe.compact, cand.compact);
 
@@ -1180,10 +1109,22 @@ function evaluateCandidate(probe: ProbeBundle, cand: CandidateKey): ScoredCandid
     const fatFinger = rawDist === 1 && wDist <= 0.54;
     const safeDeletion =
       singleDeletion &&
-      (wDist <= 0.6 || (pLen >= 4 && probe.compact[pLen - 1] === cand.compact[cLen - 1] && probe.compact.length >= 4 && !/^(bass|cat|dog|car|bar|bat|hat|rat|pan|pen|pin|pot|lot|hot|rot|cot|dot|got|not|bit|fit|hit|kit|lit|pit|sit|wit|big|dig|fig|gig|jig|pig|rig|wig|bag|gag|lag|nag|rag|sag|tag|wag|bad|dad|fad|had|lad|mad|pad|rad|sad|bed|fed|led|red|wed|bet|get|jet|let|met|net|pet|set|vet|wet|yet)$/.test(probe.compact)));
-
+      (wDist <= 0.6 ||
+        (pLen >= 4 &&
+          probe.compact[pLen - 1] === cand.compact[cLen - 1] &&
+          !SHORT_WORD_BLOCKLIST.test(probe.compact)));
     const safeInsertion = singleInsertion && wDist <= 0.62;
-    if (!singleSwap && !doubledEdit && !phonTwin && !skelTwin && !fatFinger && !safeDeletion && !safeInsertion && !twoSwapAnagram) {
+
+    if (
+      !singleSwap &&
+      !doubledEdit &&
+      !phonTwin &&
+      !skelTwin &&
+      !fatFinger &&
+      !safeDeletion &&
+      !safeInsertion &&
+      !twoSwapAnagram
+    ) {
       return null;
     }
   } else if (maxLen <= 6) {
@@ -1193,27 +1134,33 @@ function evaluateCandidate(probe: ProbeBundle, cand: CandidateKey): ScoredCandid
       !doubledEdit &&
       !singleDeletion &&
       !(singleInsertion && wDist <= 0.62) &&
+      !doubleVowelDrop &&
       !twoSwapAnagram &&
       !phonTwin &&
-      (wDist > 1.15 || rawDist > 2)
+      (wDist > 1.2 || rawDist > 2)
     ) {
       return null;
     }
   } else {
-    const maxWeighted = Math.min(2.75, maxLen * 0.31);
+    const maxWeighted = Math.min(2.9, maxLen * 0.32);
     const phonDistCheck =
       probe.phonCompact.length >= 4 && cand.phoneticCompact.length >= 4
         ? damerauLevenshtein(probe.phonCompact, cand.phoneticCompact)
         : 99;
-    if (wDist > maxWeighted && !phonExact && !skelExact && !twoSwapAnagram && phonDistCheck > 1) {
+    if (
+      wDist > maxWeighted &&
+      !phonExact &&
+      !skelExact &&
+      !doubleVowelDrop &&
+      !twoSwapAnagram &&
+      phonDistCheck > 1
+    ) {
       return null;
     }
   }
 
-  // Feature 1: Weighted edit similarity
   const editSim = Math.max(0, 1 - wDist / maxLen);
 
-  // Feature 2: Best phonetic similarity across primary/alt
   const bestPhonDist = Math.min(
     damerauLevenshtein(probe.phonCompact, cand.phoneticCompact),
     damerauLevenshtein(probe.phonCompact, cand.phoneticAltCompact),
@@ -1223,18 +1170,15 @@ function evaluateCandidate(probe: ProbeBundle, cand: CandidateKey): ScoredCandid
   const maxPhon = Math.max(probe.phonCompact.length, cand.phoneticCompact.length, 1);
   const phonSim = phonExact ? 1 : Math.max(0, 1 - bestPhonDist / maxPhon);
 
-  // Feature 3: Character n-gram similarity
   const biSim = diceSimilarity(probe.bigrams, cand.bigrams);
   const triSim = diceSimilarity(probe.trigrams, cand.trigrams);
   const ngramSim = maxLen <= 5 ? biSim : 0.45 * biSim + 0.55 * triSim;
 
-  // Feature 4: Multi-word token alignment
   const tokenSim =
     probe.tokens.length > 1 || cand.tokens.length > 1
       ? scoreTokenAlignment(probe.tokens, cand.tokens)
       : editSim;
 
-  // Calibrated base confidence
   let confidence =
     0.44 * editSim +
     0.24 * phonSim +
@@ -1242,30 +1186,26 @@ function evaluateCandidate(probe: ProbeBundle, cand: CandidateKey): ScoredCandid
     0.12 * tokenSim +
     0.04 * (firstAgree ? 1 : 0);
 
-  // High-certainty structural boosts (exact typo patterns)
   if (singleSwap) {
-    // e.g. "zues"->"zeus", "alid"->"aldi", "ldil"->"lidl", "hrap"->"harp", "riks"->"risk", "tagret"->"target"
-    confidence = Math.max(confidence, 0.92);
+    confidence = Math.max(confidence, 0.93);
   }
   if (doubledEdit) {
-    // e.g. "ches"->"chess", "aldii"->"aldi", "lidll"->"lidl", "crabb"->"crab", "sory"->"sorry"
-    confidence = Math.max(confidence, 0.91);
+    confidence = Math.max(confidence, 0.92);
   }
   if (singleDeletion) {
-    // e.g. "targe"->"target", "drus"->"drums", "catn"->"catan", "sqid"->"squid", "walrs"->"walrus", "loblas"->"loblaws"
-    confidence = Math.max(confidence, wDist <= 0.6 ? 0.88 : 0.84);
+    confidence = Math.max(confidence, wDist <= 0.6 ? 0.9 : 0.85);
   }
   if (singleInsertion && wDist <= 0.62) {
-    // e.g. "dingoe"->"dingo", "banjoe"->"banjo", "aldie"->"aldi", "tomatoe"->"tomato"
     confidence = Math.max(confidence, 0.9);
   }
+  if (doubleVowelDrop) {
+    confidence = Math.max(confidence, 0.85);
+  }
   if (twoSwapAnagram) {
-    // e.g. "tagert"->"target", "pengiun"->"penguin", "sprotus"->"sprouts"
-    confidence = Math.max(confidence, 0.88);
+    confidence = Math.max(confidence, 0.89);
   }
   if (phonExact && firstAgree && wDist / maxLen <= 0.54) {
-    // e.g. "floot"->"flute", "chelo"->"cello", "nyoki"->"gnocchi", "tike"->"tyche", "aris"->"ares", "chiwawa"->"chihuahua"
-    confidence = Math.max(confidence, maxLen >= 5 ? 0.88 : 0.85);
+    confidence = Math.max(confidence, maxLen >= 5 ? 0.9 : 0.86);
   }
   if (
     skelExact &&
@@ -1273,24 +1213,25 @@ function evaluateCandidate(probe: ProbeBundle, cand: CandidateKey): ScoredCandid
     !(minLen <= 4 && rawDist >= 3) &&
     (wDist / maxLen <= 0.42 || singleDeletion || singleInsertion)
   ) {
-    // e.g. "lidel"->"lidl", "igwana"->"iguana", "catn"->"catan", "walrs"->"walrus", "hefestus"->"hephaestus"
-    confidence = Math.max(confidence, Math.max(0.8, 0.9 - (wDist / maxLen) * 0.25));
+    confidence = Math.max(confidence, Math.max(0.82, 0.91 - (wDist / maxLen) * 0.25));
   }
   if (rawDist === 1 && wDist <= 0.48 && maxLen >= 4) {
-    // Single QWERTY-adjacent fat-finger ("chees"->"chess", "aldy"->"aldi")
-    confidence = Math.max(confidence, 0.89);
+    confidence = Math.max(confidence, 0.91);
   }
 
-  // Penalize high raw edit ratio if neither phonetic nor skeleton matched (blocks "lowes"->"loblaws")
-  if (!phonExact && !skelExact && !twoSwapAnagram && rawDist / maxLen > 0.34 && wDist > 1.2) {
+  if (!phonExact && !skelExact && !twoSwapAnagram && !doubleVowelDrop && rawDist / maxLen > 0.34 && wDist > 1.2) {
     confidence -= 0.16;
   }
 
-  // Spaced multi-word comparison boost
   if (probe.raw !== probe.compact) {
     const spacedW = weightedEditDistance(probe.raw, cand.key);
     const spacedSim = Math.max(0, 1 - spacedW / Math.max(probe.raw.length, cand.key.length));
     confidence = Math.max(confidence, 0.5 * spacedSim + 0.25 * phonSim + 0.25 * tokenSim);
+  }
+
+  // Slight preference for full-answer matches over sub-phrase matches when tied
+  if (cand.isSubPhrase) {
+    confidence -= 0.015;
   }
 
   return {
@@ -1301,27 +1242,60 @@ function evaluateCandidate(probe: ProbeBundle, cand: CandidateKey): ScoredCandid
     phonExact: phonExact || skelExact,
     firstAgree,
     keyLen: cLen,
+    isSubPhrase: Boolean(cand.isSubPhrase),
   };
 }
 
-export function matchAnswer(
+/**
+ * Returns top N closest candidate entries for optional external AI adjudication (Kev).
+ */
+export function getTopCandidates(
   prompt: PromptItem,
   rawInput: string,
-  allowCorrections: boolean,
-  pendingConfirmTo: string | null = null,
-  rejectCounter = 0,
-): MatchOutcome {
+  limit = 10,
+): AnswerEntry[] {
+  const norm = normalizeAnswer(rawInput);
+  if (!norm) return prompt.answers.slice(0, limit);
+
+  const { candidates } = getIndexedPrompt(prompt);
+  const probe = buildProbeBundle(normalizeKeepRawPlural(stripArticle(norm)) || norm);
+
+  const scoredByEntry = new Map<AnswerEntry, number>();
+  for (const cand of candidates) {
+    const maxLen = Math.max(probe.compact.length, cand.compact.length, 1);
+    const editSim = Math.max(0, 1 - weightedEditDistance(probe.compact, cand.compact) / maxLen);
+    const maxPhon = Math.max(probe.phonCompact.length, cand.phoneticCompact.length, 1);
+    const phonSim = Math.max(
+      0,
+      1 - damerauLevenshtein(probe.phonCompact, cand.phoneticCompact) / maxPhon,
+    );
+    const ngramSim =
+      0.45 * diceSimilarity(probe.bigrams, cand.bigrams) +
+      0.55 * diceSimilarity(probe.trigrams, cand.trigrams);
+    const tokSim = scoreTokenAlignment(probe.tokens, cand.tokens);
+    const score = 0.4 * editSim + 0.28 * phonSim + 0.2 * ngramSim + 0.12 * tokSim;
+    const prev = scoredByEntry.get(cand.entry);
+    if (prev === undefined || score > prev) {
+      scoredByEntry.set(cand.entry, score);
+    }
+  }
+
+  return Array.from(scoredByEntry.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([entry]) => entry);
+}
+
+/**
+ * Exact / canonical / unique-qualifier / unique-surname match only (zero fuzzy).
+ */
+export function matchExactOnly(prompt: PromptItem, rawInput: string): AnswerEntry | null {
   const trimmed = rawInput.trim();
-  if (!trimmed) {
-    return { kind: 'reject', reason: 'type an answer first' };
-  }
-
+  if (!trimmed) return null;
   const norm = normalizeAnswer(trimmed);
-  if (!norm) {
-    return { kind: 'reject', reason: `“${trimmed}”: no echo — try again` };
-  }
+  if (!norm) return null;
 
-  const { exactMap, compactMap, coreMap, candidates } = getIndexedPrompt(prompt);
+  const { exactMap, compactMap, coreMap, subPhraseMap } = getIndexedPrompt(prompt);
   const noArticle = stripArticle(norm);
   const keepPlural = normalizeKeepRawPlural(noArticle);
   const sing = normalizeSingular(norm);
@@ -1331,7 +1305,6 @@ export function matchAnswer(
   const stripped = stripGenericQualifiers(singNoArt);
   const strippedRaw = stripGenericQualifiers(keepPlural);
 
-  // 1) Instant exact / spelling-canonical / number-word / conjunction / singular / compact match
   const direct =
     exactMap.get(norm) ??
     exactMap.get(noArticle) ??
@@ -1345,23 +1318,63 @@ export function matchAnswer(
     compactMap.get(compactForm(singNoArt)) ??
     compactMap.get(compactForm(noConn));
 
-  if (direct) {
-    return { kind: 'match', entry: direct };
-  }
+  if (direct) return direct;
 
-  // 2) Safe unambiguous generic-qualifier core match
-  //    e.g., "Whole Foods Market" -> "Whole Foods", "Domino's Pizza" -> "Domino's",
-  //    "Sprouts Farmers Market" -> "Sprouts", "Weis" -> "Weis Markets"
   for (const coreProbe of [stripped, strippedRaw]) {
     if (coreProbe && coreProbe.length >= 3) {
       const coreHit = coreMap.get(coreProbe) ?? coreMap.get(compactForm(coreProbe));
-      if (coreHit && coreHit !== 'AMBIGUOUS') {
-        return { kind: 'match', entry: coreHit };
-      }
+      if (coreHit && coreHit !== 'AMBIGUOUS') return coreHit;
     }
   }
 
-  // 3) Multi-signal typo & phonetic autocorrect (probes BOTH raw-plural and singularized forms)
+  for (const subProbe of [keepPlural, singNoArt, noArticle, compactForm(keepPlural)]) {
+    if (subProbe && subProbe.length >= 4) {
+      const subHit = subPhraseMap.get(subProbe);
+      if (subHit && subHit !== 'AMBIGUOUS') return subHit;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Full Krillion-grade client-side autocorrect matcher:
+ * - `confirmEveryCorrection = false` (smart Krillion default):
+ *     * Crystal-clear typos (confidence >= 0.89 with clear margin) auto-accept & plunge immediately!
+ *     * Medium-confidence guesses (0.71..0.89, e.g., prefix completions or bigger leaps) show the confirmation pill!
+ * - `confirmEveryCorrection = true`:
+ *     * Every fuzzy typo shows the confirmation pill before plunging.
+ */
+export function matchAnswer(
+  prompt: PromptItem,
+  rawInput: string,
+  confirmEveryCorrection: boolean,
+  pendingConfirmTo: string | null = null,
+  rejectCounter = 0,
+): MatchOutcome {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return { kind: 'reject', reason: 'type an answer first' };
+  }
+
+  const norm = normalizeAnswer(trimmed);
+  if (!norm) {
+    return { kind: 'reject', reason: `“${trimmed}”: no echo — try again` };
+  }
+
+  // 1) Instant exact / spelling-canonical / number / conjunction / qualifier / unique surname match
+  const exactHit = matchExactOnly(prompt, trimmed);
+  if (exactHit) {
+    return { kind: 'match', entry: exactHit };
+  }
+
+  const { candidates } = getIndexedPrompt(prompt);
+  const noArticle = stripArticle(norm);
+  const keepPlural = normalizeKeepRawPlural(noArticle);
+  const singNoArt = normalizeSingular(noArticle);
+  const noConn = dropConnectors(singNoArt);
+
+  // 2) Multi-signal typo & phonetic autocorrect (probes BOTH raw-plural and singularized forms)
   const probeStrings = Array.from(
     new Set([keepPlural, singNoArt, noArticle, noConn].filter((s) => s.length >= 3)),
   );
@@ -1385,11 +1398,12 @@ export function matchAnswer(
       }
     }
 
-    // 3b) Unambiguous prefix completion for rush-typing >= 4 chars (e.g. "walm"->"Walmart", "krog"->"Kroger")
+    // 2b) Unambiguous prefix completion for rush-typing >= 4 chars (e.g. "walm"->"Walmart", "krog"->"Kroger")
     const primaryCompact = compactForm(keepPlural || noArticle);
     if (primaryCompact.length >= 4) {
       const prefixHits = new Map<AnswerEntry, number>();
       for (const cand of candidates) {
+        if (cand.isSubPhrase) continue;
         if (
           cand.compact.startsWith(primaryCompact) &&
           cand.compact.length > primaryCompact.length &&
@@ -1404,7 +1418,7 @@ export function matchAnswer(
       }
       if (prefixHits.size === 1) {
         const [[entry, ratio]] = Array.from(prefixHits.entries());
-        const prefixConf = Math.min(0.88, 0.78 + ratio * 0.12);
+        const prefixConf = Math.min(0.86, 0.78 + ratio * 0.1);
         const prev = bestByEntry.get(entry);
         if (!prev || prefixConf > prev.confidence) {
           bestByEntry.set(entry, {
@@ -1415,6 +1429,7 @@ export function matchAnswer(
             phonExact: false,
             firstAgree: true,
             keyLen: compactForm(entry.display).length,
+            isSubPhrase: false,
           });
         }
       }
@@ -1434,13 +1449,26 @@ export function matchAnswer(
       const minProbeLen = Math.min(...probes.map((p) => p.compact.length));
       const threshold = minProbeLen <= 5 ? 0.78 : 0.71;
 
-      // Require clear decision margin if there is a competing candidate
-      const isAmbiguous = Boolean(runnerUp && margin < 0.04 && top.confidence < 0.88);
+      const isAmbiguous = Boolean(runnerUp && margin < 0.04 && top.confidence < 0.89);
 
       if (top.confidence >= threshold && !isAmbiguous) {
-        if (!allowCorrections || pendingConfirmTo === top.entry.display) {
-          return { kind: 'match', entry: top.entry };
+        const isConfirmed = pendingConfirmTo === top.entry.display;
+        // High-certainty unambiguous typo (e.g., single swap, doubled letter, exact phonetic)
+        // auto-accepts smoothly unless the player opted into confirming every autocorrect.
+        const autoAccept =
+          !confirmEveryCorrection &&
+          top.confidence >= 0.88 &&
+          margin >= 0.06 &&
+          !top.isSubPhrase;
+
+        if (isConfirmed || autoAccept) {
+          return {
+            kind: 'match',
+            entry: top.entry,
+            correctedFrom: trimmed,
+          };
         }
+
         return {
           kind: 'correction',
           from: trimmed,
@@ -1449,7 +1477,6 @@ export function matchAnswer(
         };
       }
 
-      // Krillion-style spelling nudge ONLY on genuine close misses with compatible initial
       if (
         top.confidence >= 0.65 &&
         top.firstAgree &&

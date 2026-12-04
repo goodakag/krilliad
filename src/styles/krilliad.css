@@ -2266,6 +2266,141 @@ body,
     var(--color-lumen-cyan) 0px 0px 0px 3px;
 }
 
+/* Advanced Optional Drawer (Settings) */
+.kr-advanced-drawer {
+  border: 1px solid rgb(27, 48, 80);
+  background: rgba(6, 13, 26, 0.72);
+}
+
+.kr-advanced-summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  font-size: 14px;
+  letter-spacing: 0.16em;
+  color: var(--color-drift);
+  user-select: none;
+}
+
+.kr-advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.kr-advanced-summary::before {
+  content: '▸ ';
+  color: var(--color-lumen-cyan);
+  margin-right: 4px;
+}
+
+.kr-advanced-drawer[open] .kr-advanced-summary::before {
+  content: '▾ ';
+}
+
+.kr-advanced-drawer[open] .kr-advanced-summary {
+  border-bottom: 1px solid rgba(27, 48, 80, 0.8);
+  color: var(--color-foam);
+}
+
+.kr-advanced-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kr-kev-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: rgba(8, 16, 32, 0.82);
+  border: 1px solid rgb(27, 48, 80);
+}
+
+.kr-kev-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: var(--color-drift);
+}
+
+.kr-kev-input {
+  width: 100%;
+  font-family: var(--font-mono-ui);
+  font-size: 17px;
+  color: var(--color-foam);
+  background: rgba(5, 10, 20, 0.9);
+  border: 1px solid rgb(27, 48, 80);
+  padding: 6px 9px 5px;
+  outline: none;
+}
+
+.kr-kev-input:focus {
+  border-color: var(--color-lumen-cyan);
+}
+
+/* Category Grid (Dive Log) */
+.kr-cat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+  gap: 10px;
+}
+
+.kr-cat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 11px;
+  background: rgba(8, 16, 32, 0.85);
+  border: 1px solid rgb(27, 48, 80);
+  color: var(--color-foam);
+  font-family: var(--font-mono-ui);
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.1s ease, background 0.15s ease;
+}
+
+.kr-cat-card:hover {
+  border-color: var(--color-lumen-cyan);
+  background: rgba(14, 28, 52, 0.92);
+}
+
+.kr-cat-card.current {
+  border-color: var(--tier-krillion);
+  box-shadow: 0 0 12px rgba(255, 224, 102, 0.2);
+}
+
+/* Top CTA Bar on Results Screen */
+.ds-done-cta-row {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  flex-wrap: wrap;
+}
+
+/* Intro Quick Dive Steppers */
+.ds-stepper-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ds-stepper-btn {
+  padding: 2px 7px !important;
+  min-width: 26px;
+  font-size: 13px !important;
+  line-height: 1.2 !important;
+}
+
+.ds-stepper-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 /* Dive Log Grid */
 .kr-tile-grid {
   display: grid;

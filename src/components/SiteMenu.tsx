@@ -6,7 +6,9 @@ interface SiteMenuProps {
   currentMode: GameMode;
   onClose: () => void;
   onSelectMode: (mode: GameMode) => void;
+  onNextEndlessNow: () => void;
   onOpenDiveLog: () => void;
+  onOpenCategories: () => void;
   onOpenWardrobe: () => void;
   onOpenSettings: () => void;
 }
@@ -16,7 +18,9 @@ export function SiteMenu({
   currentMode,
   onClose,
   onSelectMode,
+  onNextEndlessNow,
   onOpenDiveLog,
+  onOpenCategories,
   onOpenWardrobe,
   onOpenSettings,
 }: SiteMenuProps) {
@@ -64,6 +68,19 @@ export function SiteMenu({
         <nav className="kr-nav-list" aria-label="Main navigation">
           <button
             type="button"
+            className="kr-nav-item"
+            style={{ borderColor: 'rgba(116, 240, 232, 0.45)', color: 'var(--color-lumen-cyan)' }}
+            onClick={() => {
+              onClose();
+              onNextEndlessNow();
+            }}
+          >
+            <span aria-hidden="true">▶</span>
+            <span>Next Unlimited Dive</span>
+          </button>
+
+          <button
+            type="button"
             className={`kr-nav-item${currentMode === 'endless' ? ' active' : ''}`}
             onClick={() => {
               onClose();
@@ -96,6 +113,18 @@ export function SiteMenu({
           >
             <span aria-hidden="true">↓</span>
             <span>Daily Dive</span>
+          </button>
+
+          <button
+            type="button"
+            className="kr-nav-item"
+            onClick={() => {
+              onClose();
+              onOpenCategories();
+            }}
+          >
+            <span aria-hidden="true">🧭</span>
+            <span>Browse Categories (12)</span>
           </button>
 
           <button

@@ -37,7 +37,7 @@ export interface RoundResult {
 }
 
 export type MatchOutcome =
-  | { kind: 'match'; entry: AnswerEntry }
+  | { kind: 'match'; entry: AnswerEntry; correctedFrom?: string }
   | { kind: 'correction'; from: string; to: string; entry: AnswerEntry }
   | { kind: 'reject'; reason: string };
 
@@ -74,6 +74,10 @@ export interface UserPreferences {
   muted: boolean;
   character: MascotId;
   unlockAllBuddies: boolean;
+  /** Optional Advanced: Kev /v1/systemone decision model */
+  kevEnabled: boolean;
+  kevEndpoint: string;
+  kevApiKey: string;
 }
 
 export interface CompletedDive {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { testKevConnection } from '../engine/kevJudge';
 import type { UserPreferences } from '../engine/types';
 
 interface SettingsModalProps {
@@ -18,12 +19,17 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const ref = useRef<HTMLDialogElement | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [kevStatus, setKevStatus] = useState<{
+    state: 'idle' | 'testing' | 'ok' | 'err';
+    msg?: string;
+  }>({ state: 'idle' });
 
   useEffect(() => {
     const dlg = ref.current;
     if (!dlg) return;
     if (open && !dlg.open) {
       setConfirmReset(false);
+      setKevStatus({ state: 'idle' });
       dlg.showModal();
     }
     if (!open && dlg.open) dlg.close();
@@ -38,9 +44,23 @@ export function SettingsModal({
       | 'answerCorrections'
       | 'clearRejectedEntry'
       | 'shareLink'
+      | 'kevEnabled'
     >,
   ) => {
     onChange({ ...prefs, [key]: !prefs[key] });
+  };
+
+  const handleTestKev = async () => {
+    setKevStatus({ state: 'testing', msg: 'Pinging /v1/models…' });
+    const res = await testKevConnection({
+      endpoint: prefs.kevEndpoint,
+      apiKey: prefs.kevApiKey,
+    });
+    if (res.ok) {
+      setKevStatus({ state: 'ok', msg: `Connected · ${res.model}` });
+    } else {
+      setKevStatus({ state: 'err', msg: res.error ?? 'Connection failed' });
+    }
   };
 
   return (
@@ -90,9 +110,9 @@ export function SettingsModal({
 
           <div className="kr-toggle-row">
             <div>
-              <div style={{ fontSize: 19 }}>Confirm Autocorrect</div>
+              <div style={{ fontSize: 19 }}>Confirm Every Autocorrect</div>
               <div style={{ fontSize: 14, color: 'var(--color-drift)' }}>
-                Preview spelling &amp; phonetic autocorrections before plunging (OFF = auto-lock)
+                OFF = auto-accept clear typos &amp; confirm borderline ones · ON = confirm all
               </div>
             </div>
             <button
@@ -168,6 +188,113 @@ export function SettingsModal({
             </button>
           </div>
         </div>
+
+        {/* 100% Optional Advanced Drawer (Collapsed by Default) */}
+        <details className="kr-advanced-drawer">
+          <summary className="kr-advanced-summary">
+            <span>ADVANCED (OPTIONAL)</span>
+            <span style={{ fontSize: 12, color: prefs.kevEnabled ? 'var(--color-lumen-cyan)' : 'var(--color-drift)' }}>
+              {prefs.kevEnabled && prefs.kevEndpoint.trim() ? 'KEV ON' : 'BUILT-IN ONLY'}
+            </span>
+          </summary>
+
+          <div className="kr-advanced-body">
+            <div className="kr-toggle-row" style={{ paddingTop: 4 }}>
+              <div>
+                <div style={{ fontSize: 17 }}>Kev Decision Model (Optional)</div>
+                <div style={{ fontSize: 13, color: 'var(--color-drift)', lineHeight: 1.3 }}>
+                  Built-in local autocorrect works automatically for everyone. Optionally connect a{' '}
+                  <a
+                    href="https://github.com/jaredpalmer/kev"
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ color: 'var(--color-lumen-cyan)' }}
+                  >
+                    Kev
+                  </a>{' '}
+                  <code>/v1/systemone</code> server for AI judging of off-chart answers.
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`kr-toggle-btn${prefs.kevEnabled ? ' on' : ''}`}
+                onClick={() => toggle('kevEnabled')}
+              >
+                {prefs.kevEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            {prefs.kevEnabled && (
+              <div className="kr-kev-box">
+                <label className="kr-kev-label">
+                  <span>ENDPOINT URL</span>
+                  <input
+                    type="url"
+                    className="kr-kev-input"
+                    placeholder="http://127.0.0.1:8009"
+                    value={prefs.kevEndpoint}
+                    onChange={(e) => {
+                      setKevStatus({ state: 'idle' });
+                      onChange({ ...prefs, kevEndpoint: e.target.value });
+                    }}
+                  />
+                </label>
+
+                <label className="kr-kev-label">
+                  <span>BEARER KEY (OPTIONAL)</span>
+                  <input
+                    type="password"
+                    className="kr-kev-input"
+                    placeholder="Leave blank for local server"
+                    value={prefs.kevApiKey}
+                    onChange={(e) => {
+                      setKevStatus({ state: 'idle' });
+                      onChange({ ...prefs, kevApiKey: e.target.value });
+                    }}
+                  />
+                </label>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="kr-toggle-btn"
+                    disabled={!prefs.kevEndpoint.trim() || kevStatus.state === 'testing'}
+                    onClick={() => void handleTestKev()}
+                  >
+                    {kevStatus.state === 'testing' ? 'TESTING…' : 'TEST KEV'}
+                  </button>
+                  {prefs.kevEndpoint.trim() && (
+                    <button
+                      type="button"
+                      className="kr-toggle-btn"
+                      onClick={() => {
+                        setKevStatus({ state: 'idle' });
+                        onChange({ ...prefs, kevEnabled: false, kevEndpoint: '', kevApiKey: '' });
+                      }}
+                    >
+                      CLEAR
+                    </button>
+                  )}
+                  {kevStatus.msg && (
+                    <span
+                      style={{
+                        fontSize: 14,
+                        color:
+                          kevStatus.state === 'ok'
+                            ? 'var(--color-lumen-cyan)'
+                            : kevStatus.state === 'err'
+                              ? 'var(--tier-tooclever)'
+                              : 'var(--color-drift)',
+                      }}
+                    >
+                      {kevStatus.msg}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </details>
 
         <div style={{ paddingTop: 6 }}>
           {!confirmReset ? (

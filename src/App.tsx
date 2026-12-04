@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DescentStage } from './components/DescentStage';
-import { DiveLogModal } from './components/DiveLogModal';
+import { DiveLogModal, type DiveLogTab } from './components/DiveLogModal';
 import { InputDock, type CorrectionState } from './components/InputDock';
 import { ResultsScreen } from './components/ResultsScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { SiteMenu } from './components/SiteMenu';
 import { WardrobeModal } from './components/WardrobeModal';
+import type { CanonicalCategory } from './data/categoryOrganizer';
 import {
   dailyDiveNumber,
+  getCategoryDive,
   getDailyDive,
   getEndlessDive,
   getNextMarathonPrompt,
@@ -16,6 +18,7 @@ import {
 } from './data/promptDeck';
 import { playSfx } from './engine/audio';
 import type { DescentEngineHandle } from './engine/descentEngine';
+import { adjudicateAnswer } from './engine/kevJudge';
 import { matchAnswer } from './engine/matcher';
 import {
   ANSWER_MS,
@@ -54,6 +57,7 @@ function buildInitialDeck(
   endlessNum: number,
   dailyDate: string,
   isShuffle: boolean,
+  category: CanonicalCategory | null,
   seen: Set<string>,
 ): { prompts: PromptItem[]; resetSeen: boolean } {
   if (mode === 'daily') {
@@ -62,6 +66,9 @@ function buildInitialDeck(
   if (mode === 'marathon') {
     const first = getNextMarathonPrompt(seen, true);
     return { prompts: [first.prompt], resetSeen: first.resetSeen };
+  }
+  if (category) {
+    return getCategoryDive(category, seen);
   }
   if (isShuffle) {
     return getShuffleDive(seen);
@@ -89,6 +96,7 @@ export function App() {
     nextUnplayedEndlessNumber(loadEndlessHistory()),
   );
   const [isShuffle, setIsShuffle] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<CanonicalCategory | null>(null);
   const [dailyDate, setDailyDate] = useState(() => todayDateString());
 
   const [prompts, setPrompts] = useState<PromptItem[]>(() => {
@@ -97,6 +105,7 @@ export function App() {
       nextUnplayedEndlessNumber(loadEndlessHistory()),
       todayDateString(),
       false,
+      null,
       seenRef.current,
     );
     return init.prompts;
@@ -123,7 +132,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [diveLogOpen, setDiveLogOpen] = useState(false);
-  const [diveLogTab, setDiveLogTab] = useState<'endless' | 'daily'>('endless');
+  const [diveLogTab, setDiveLogTab] = useState<DiveLogTab>('endless');
 
   // Track tab visibility + modal pause
   const [tabHidden, setTabHidden] = useState(() =>
@@ -133,6 +142,7 @@ export function App() {
   const paused = isModalOpen || tabHidden;
   const pausedRemainingRef = useRef<{ phase: GamePhase; ms: number } | null>(null);
   const timeoutFiredRef = useRef(false);
+  const submitSeqRef = useRef(0);
   const plungeDelayTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -196,9 +206,14 @@ export function App() {
     [endlessHistory, dailyHistory, marathonRecords],
   );
 
-  const taglineForMode = (m: GameMode, shuffleFlag: boolean) => {
+  const taglineForMode = (
+    m: GameMode,
+    shuffleFlag: boolean,
+    category: CanonicalCategory | null,
+  ) => {
     if (m === 'daily') return 'THE DAILY DIVE';
     if (m === 'marathon') return 'THE INFINITE ABYSS';
+    if (category) return `${category.toUpperCase()} DIVE`;
     return shuffleFlag ? 'ENDLESS SHUFFLE' : 'THE ENDLESS DIVE';
   };
 
@@ -208,90 +223,6 @@ export function App() {
     }
     return '7 prompts · 25 seconds each · rarer answers sink deeper';
   };
-
-  const loadRun = useCallback(
-    (
-      nextMode: GameMode,
-      opts: { endlessNum?: number; shuffle?: boolean; dateStr?: string } = {},
-    ) => {
-      const nextNum = opts.endlessNum ?? endlessNumber;
-      const nextShuffle = opts.shuffle ?? false;
-      const nextDate = opts.dateStr ?? dailyDate;
-      const deck = buildInitialDeck(
-        nextMode,
-        nextNum,
-        nextDate,
-        nextShuffle,
-        seenRef.current,
-      );
-      if (deck.resetSeen) {
-        seenRef.current = recordSeenPromptIds([], true);
-      }
-
-      setMode(nextMode);
-      setEndlessNumber(nextNum);
-      setIsShuffle(nextShuffle);
-      setDailyDate(nextDate);
-      setPrompts(deck.prompts);
-      setPhase('intro');
-      setRoundIndex(0);
-      setResults([]);
-      setLandedReady(false);
-      setSubmitting(false);
-      setPreviewEndsAt(null);
-      setAnswerEndsAt(null);
-      setInputValue('');
-      setCorrection(null);
-      setPendingConfirmTo(null);
-      setRejectMsg(null);
-      timeoutFiredRef.current = false;
-      pausedRemainingRef.current = null;
-      if (plungeDelayTimerRef.current !== null) {
-        clearTimeout(plungeDelayTimerRef.current);
-        plungeDelayTimerRef.current = null;
-      }
-
-      stageRef.current?.intro({
-        mode: nextMode,
-        tagline: taglineForMode(nextMode, nextShuffle),
-        subline: sublineForMode(nextMode),
-      });
-    },
-    [dailyDate, endlessNumber],
-  );
-
-  const finalizeDive = useCallback(
-    (finalResults: RoundResult[]) => {
-      const totalScore = finalResults.reduce((sum, r) => sum + r.score, 0);
-      const totalDepth = pointsToDepth(totalScore);
-      const completed: CompletedDive = {
-        id: `${mode}-${Date.now()}`,
-        mode,
-        gameNumber: mode === 'daily' ? dailyDiveNumber(dailyDate) : endlessNumber,
-        dateStr: mode === 'daily' ? dailyDate : undefined,
-        score: totalScore,
-        depth: totalDepth,
-        rounds: finalResults.length,
-        results: finalResults,
-        completedAt: Date.now(),
-      };
-
-      if (mode === 'daily') {
-        setDailyHistory(saveDailyDive(completed));
-      } else if (mode === 'marathon') {
-        setMarathonRecords(saveMarathonRun(completed));
-      } else if (!isShuffle) {
-        setEndlessHistory(saveEndlessDive(completed));
-      }
-
-      setPhase('done');
-      setPreviewEndsAt(null);
-      setAnswerEndsAt(null);
-      stageRef.current?.setUrgency(0);
-      stageRef.current?.finale();
-    },
-    [dailyDate, endlessNumber, isShuffle, mode],
-  );
 
   const beginRound = useCallback(
     (idx: number, roundPrompts: PromptItem[], activeMode: GameMode) => {
@@ -313,6 +244,7 @@ export function App() {
       setRejectMsg(null);
       timeoutFiredRef.current = false;
       pausedRemainingRef.current = null;
+      submitSeqRef.current += 1;
       if (plungeDelayTimerRef.current !== null) {
         clearTimeout(plungeDelayTimerRef.current);
         plungeDelayTimerRef.current = null;
@@ -321,12 +253,137 @@ export function App() {
       stageRef.current?.descendToRound(
         idx,
         prompt.text,
-        activeMode === 'marathon' ? ROUNDS_PER_DIVE : ROUNDS_PER_DIVE,
+        ROUNDS_PER_DIVE,
         PREVIEW_MS,
         activeMode,
+        prompt.category,
       );
     },
     [],
+  );
+
+  const loadRun = useCallback(
+    (
+      nextMode: GameMode,
+      opts: {
+        endlessNum?: number;
+        shuffle?: boolean;
+        category?: CanonicalCategory | null;
+        dateStr?: string;
+        autoBegin?: boolean;
+      } = {},
+    ) => {
+      const nextNum = Math.max(1, opts.endlessNum ?? endlessNumber);
+      const nextShuffle = opts.shuffle ?? false;
+      const nextCategory = opts.category ?? null;
+      const nextDate = opts.dateStr ?? dailyDate;
+      const deck = buildInitialDeck(
+        nextMode,
+        nextNum,
+        nextDate,
+        nextShuffle,
+        nextCategory,
+        seenRef.current,
+      );
+      if (deck.resetSeen) {
+        seenRef.current = recordSeenPromptIds([], true);
+      }
+
+      setMode(nextMode);
+      setEndlessNumber(nextNum);
+      setIsShuffle(nextShuffle);
+      setActiveCategory(nextCategory);
+      setDailyDate(nextDate);
+      setPrompts(deck.prompts);
+      setRoundIndex(0);
+      setResults([]);
+      setLandedReady(false);
+      setSubmitting(false);
+      setPreviewEndsAt(null);
+      setAnswerEndsAt(null);
+      setInputValue('');
+      setCorrection(null);
+      setPendingConfirmTo(null);
+      setRejectMsg(null);
+      timeoutFiredRef.current = false;
+      pausedRemainingRef.current = null;
+      submitSeqRef.current += 1;
+      if (plungeDelayTimerRef.current !== null) {
+        clearTimeout(plungeDelayTimerRef.current);
+        plungeDelayTimerRef.current = null;
+      }
+
+      stageRef.current?.intro({
+        mode: nextMode,
+        tagline: taglineForMode(nextMode, nextShuffle, nextCategory),
+        subline: sublineForMode(nextMode),
+      });
+
+      if (opts.autoBegin && deck.prompts.length > 0) {
+        playSfx('begin');
+        beginRound(0, deck.prompts, nextMode);
+      } else {
+        setPhase('intro');
+      }
+    },
+    [beginRound, dailyDate, endlessNumber],
+  );
+
+  const startNextUnlimitedDive = useCallback(() => {
+    if (mode === 'marathon') {
+      loadRun('marathon', { autoBegin: true });
+    } else if (activeCategory) {
+      loadRun('endless', { category: activeCategory, autoBegin: true });
+    } else if (isShuffle) {
+      loadRun('endless', { shuffle: true, autoBegin: true });
+    } else if (mode === 'daily') {
+      loadRun('endless', {
+        endlessNum: nextUnplayedEndlessNumber(endlessHistory),
+        shuffle: false,
+        category: null,
+        autoBegin: true,
+      });
+    } else {
+      loadRun('endless', {
+        endlessNum: endlessNumber + 1,
+        shuffle: false,
+        category: null,
+        autoBegin: true,
+      });
+    }
+  }, [activeCategory, endlessHistory, endlessNumber, isShuffle, loadRun, mode]);
+
+  const finalizeDive = useCallback(
+    (finalResults: RoundResult[]) => {
+      const totalScore = finalResults.reduce((sum, r) => sum + r.score, 0);
+      const totalDepth = pointsToDepth(totalScore);
+      const completed: CompletedDive = {
+        id: `${mode}-${Date.now()}`,
+        mode,
+        gameNumber: mode === 'daily' ? dailyDiveNumber(dailyDate) : endlessNumber,
+        dateStr: mode === 'daily' ? dailyDate : undefined,
+        score: totalScore,
+        depth: totalDepth,
+        rounds: finalResults.length,
+        results: finalResults,
+        completedAt: Date.now(),
+      };
+
+      if (mode === 'daily') {
+        setDailyHistory(saveDailyDive(completed));
+      } else if (mode === 'marathon') {
+        setMarathonRecords(saveMarathonRun(completed));
+      } else if (!isShuffle && !activeCategory) {
+        setEndlessHistory(saveEndlessDive(completed));
+      }
+
+      setPhase('done');
+      setPreviewEndsAt(null);
+      setAnswerEndsAt(null);
+      stageRef.current?.setUrgency(0);
+      stageRef.current?.finale();
+    },
+    [activeCategory, dailyDate, endlessNumber, isShuffle, mode],
   );
 
   const handleBeginDescent = useCallback(() => {
@@ -335,7 +392,7 @@ export function App() {
     beginRound(0, prompts, mode);
   }, [beginRound, mode, prompts]);
 
-      // 50ms clock tick for preview countdown, answer sonar, urgency, and timeout
+  // 50ms clock tick for preview countdown, answer sonar, urgency, and timeout
   useEffect(() => {
     if (paused) return;
     if (phase !== 'preview' && phase !== 'answering') return;
@@ -390,6 +447,9 @@ export function App() {
               stageRef.current?.submitFx(
                 new DOMRect(window.innerWidth / 2 - 100, window.innerHeight - 80, 200, 44),
               );
+              const subline = autoOutcome.correctedFrom
+                ? `autocorrected from “${autoOutcome.correctedFrom}”`
+                : (entry.quip ?? TIERS[entry.tier].blurb);
               plungeDelayTimerRef.current = window.setTimeout(() => {
                 plungeDelayTimerRef.current = null;
                 stageRef.current?.plunge(
@@ -398,7 +458,7 @@ export function App() {
                     tier: entry.tier,
                     points: pts,
                     newScore,
-                    sub: entry.quip ?? TIERS[entry.tier].blurb,
+                    sub: subline,
                   },
                   () => setLandedReady(true),
                 );
@@ -453,14 +513,18 @@ export function App() {
   ]);
 
   const handleSubmitAnswer = useCallback(
-    (rect: DOMRect | null, overrideText?: string) => {
+    async (rect: DOMRect | null, overrideText?: string) => {
       if (phase !== 'answering' || paused || submitting) return;
       const prompt = prompts[roundIndex];
       if (!prompt) return;
       const rawText = (overrideText ?? inputValue).trim();
       if (!rawText) return;
 
-      const outcome = matchAnswer(
+      const reqSeq = ++submitSeqRef.current;
+      const useKev = Boolean(prefs.kevEnabled && prefs.kevEndpoint.trim());
+
+      // Run instant synchronous local matcher first; only call optional Advanced Kev if enabled & local rejected
+      let outcome = matchAnswer(
         prompt,
         rawText,
         prefs.answerCorrections,
@@ -468,7 +532,24 @@ export function App() {
         rejectSeq,
       );
 
+      if (outcome.kind === 'reject' && useKev) {
+        setSubmitting(true);
+        outcome = await adjudicateAnswer(
+          prompt,
+          rawText,
+          prefs.answerCorrections,
+          pendingConfirmTo,
+          rejectSeq,
+          { enabled: true, endpoint: prefs.kevEndpoint, apiKey: prefs.kevApiKey },
+        );
+        if (submitSeqRef.current !== reqSeq || timeoutFiredRef.current) {
+          setSubmitting(false);
+          return;
+        }
+      }
+
       if (outcome.kind === 'reject') {
+        setSubmitting(false);
         setRejectSeq((s) => s + 1);
         setRejectMsg(outcome.reason);
         setCorrection(null);
@@ -479,8 +560,8 @@ export function App() {
       }
 
       if (outcome.kind === 'correction') {
+        setSubmitting(false);
         playSfx('submit_soft');
-        // Mirror live krillion.io: auto-fill input with the suggested answer so Enter confirms effortlessly
         setInputValue(outcome.to);
         setCorrection({ from: outcome.from, to: outcome.to });
         setPendingConfirmTo(outcome.to);
@@ -488,7 +569,7 @@ export function App() {
         return;
       }
 
-      // Valid match!
+      // Valid match (exact or auto-accepted high-certainty typo)
       setSubmitting(true);
       setCorrection(null);
       setPendingConfirmTo(null);
@@ -518,7 +599,11 @@ export function App() {
       setResults((prev) => [...prev, roundRes]);
       setPhase('feedback');
 
-      // Brief 150ms sonar-ping anticipation beat before plunge whoosh (matches Krillion's crisp audio cadence)
+      const baseSub = entry.quip ?? TIERS[entry.tier].blurb;
+      const landingSub = outcome.correctedFrom
+        ? `autocorrected from “${outcome.correctedFrom}” · ${baseSub}`
+        : baseSub;
+
       plungeDelayTimerRef.current = window.setTimeout(() => {
         plungeDelayTimerRef.current = null;
         stageRef.current?.plunge(
@@ -527,7 +612,7 @@ export function App() {
             tier: entry.tier,
             points: pts,
             newScore,
-            sub: entry.quip ?? TIERS[entry.tier].blurb,
+            sub: landingSub,
           },
           () => {
             setSubmitting(false);
@@ -543,6 +628,9 @@ export function App() {
       phase,
       prefs.answerCorrections,
       prefs.clearRejectedEntry,
+      prefs.kevApiKey,
+      prefs.kevEnabled,
+      prefs.kevEndpoint,
       prompts,
       rejectSeq,
       results,
@@ -601,7 +689,7 @@ export function App() {
 
   const engineInitOpts = useMemo(
     () => ({
-      tagline: taglineForMode('endless', false),
+      tagline: taglineForMode('endless', false, null),
       subline: sublineForMode('endless'),
       mascotId: prefs.character,
       lowPower: prefs.lowPowerMode,
@@ -695,7 +783,11 @@ export function App() {
                   type="button"
                   className={`ds-mode-pill${mode === 'endless' ? ' active' : ''}`}
                   onClick={() =>
-                    loadRun('endless', { endlessNum: endlessNumber, shuffle: false })
+                    loadRun('endless', {
+                      endlessNum: endlessNumber,
+                      shuffle: false,
+                      category: null,
+                    })
                   }
                 >
                   ∞ Endless Dives
@@ -725,16 +817,60 @@ export function App() {
               </button>
 
               <div className="ds-intro-meta">
-                <span>
-                  {mode === 'daily'
-                    ? `daily #${dailyDiveNumber(dailyDate)} · ${dailyDate}`
-                    : mode === 'marathon'
-                      ? `infinite abyss · best ${marathonRecords.bestDepth.toLocaleString('en-US')}m`
-                      : isShuffle
-                        ? 'endless shuffle ∞'
-                        : `endless dive #${endlessNumber}`}
-                </span>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {mode === 'endless' && !isShuffle && !activeCategory ? (
+                  <div className="ds-stepper-wrap">
+                    <button
+                      type="button"
+                      className="ds-stepper-btn"
+                      disabled={endlessNumber <= 1}
+                      aria-label="Previous endless dive"
+                      onClick={() =>
+                        loadRun('endless', {
+                          endlessNum: Math.max(1, endlessNumber - 1),
+                          shuffle: false,
+                          category: null,
+                        })
+                      }
+                    >
+                      ◀
+                    </button>
+                    <span>endless dive #{endlessNumber}</span>
+                    <button
+                      type="button"
+                      className="ds-stepper-btn"
+                      aria-label="Next endless dive"
+                      onClick={() =>
+                        loadRun('endless', {
+                          endlessNum: endlessNumber + 1,
+                          shuffle: false,
+                          category: null,
+                        })
+                      }
+                    >
+                      ▶
+                    </button>
+                  </div>
+                ) : (
+                  <span>
+                    {mode === 'daily'
+                      ? `daily #${dailyDiveNumber(dailyDate)} · ${dailyDate}`
+                      : mode === 'marathon'
+                        ? `infinite abyss · best ${marathonRecords.bestDepth.toLocaleString('en-US')}m`
+                        : activeCategory
+                          ? `${activeCategory.toLowerCase()} dive ∞`
+                          : 'endless shuffle ∞'}
+                  </span>
+                )}
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiveLogTab('categories');
+                      setDiveLogOpen(true);
+                    }}
+                  >
+                    CATEGORIES
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -746,7 +882,7 @@ export function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => loadRun('endless', { shuffle: true })}
+                    onClick={() => loadRun('endless', { shuffle: true, category: null, autoBegin: true })}
                   >
                     SHUFFLE ∞
                   </button>
@@ -778,10 +914,10 @@ export function App() {
               setRejectMsg(null);
             }}
             onTypeFx={(x, y) => stageRef.current?.typeFx(x, y)}
-            onSubmit={(rect) => handleSubmitAnswer(rect)}
+            onSubmit={(rect) => void handleSubmitAnswer(rect)}
             onConfirmCorrection={(rect) => {
               if (correction) {
-                handleSubmitAnswer(rect, correction.to);
+                void handleSubmitAnswer(rect, correction.to);
               }
             }}
             onDismissCorrection={() => {
@@ -812,6 +948,16 @@ export function App() {
                 SURFACE &amp; LOG ({results.length})
               </button>
             )}
+            {mode === 'endless' && !isFinalClassicRound && (
+              <button
+                type="button"
+                className="ds-surface-btn"
+                title="Jump straight into a fresh dive"
+                onClick={startNextUnlimitedDive}
+              >
+                NEW DIVE ⏭
+              </button>
+            )}
           </div>
         )}
 
@@ -823,27 +969,21 @@ export function App() {
             results={results}
             prompts={prompts}
             isShuffle={isShuffle}
+            activeCategory={activeCategory}
             includeShareLink={prefs.shareLink}
             marathonBestDepth={marathonRecords.bestDepth}
-            onNextDive={() => {
-              if (mode === 'daily') {
-                loadRun('endless', { endlessNum: nextUnplayedEndlessNumber(endlessHistory) });
-              } else if (mode === 'marathon') {
-                loadRun('marathon');
-              } else if (isShuffle) {
-                loadRun('endless', { shuffle: true });
-              } else {
-                loadRun('endless', { endlessNum: endlessNumber + 1, shuffle: false });
-              }
-            }}
+            modalOpen={isModalOpen}
+            onNextDive={startNextUnlimitedDive}
             onReplay={() =>
               loadRun(mode, {
                 endlessNum: endlessNumber,
                 shuffle: isShuffle,
+                category: activeCategory,
                 dateStr: dailyDate,
+                autoBegin: true,
               })
             }
-            onSwitchMode={(m) => loadRun(m)}
+            onSwitchMode={(m) => loadRun(m, { autoBegin: m === 'marathon' })}
           />
         )}
       </DescentStage>
@@ -853,8 +993,13 @@ export function App() {
         currentMode={mode}
         onClose={() => setMenuOpen(false)}
         onSelectMode={(m) => loadRun(m)}
+        onNextEndlessNow={startNextUnlimitedDive}
         onOpenDiveLog={() => {
           setDiveLogTab(mode === 'daily' ? 'daily' : 'endless');
+          setDiveLogOpen(true);
+        }}
+        onOpenCategories={() => {
+          setDiveLogTab('categories');
           setDiveLogOpen(true);
         }}
         onOpenWardrobe={() => setWardrobeOpen(true)}
@@ -889,10 +1034,18 @@ export function App() {
         currentMode={mode}
         currentEndlessNumber={endlessNumber}
         currentDailyDate={dailyDate}
+        activeCategory={activeCategory}
         endlessHistory={endlessHistory}
         dailyHistory={dailyHistory}
-        onSelectEndless={(num) => loadRun('endless', { endlessNum: num, shuffle: false })}
-        onSelectShuffle={() => loadRun('endless', { shuffle: true })}
+        onSelectEndless={(num) =>
+          loadRun('endless', { endlessNum: num, shuffle: false, category: null, autoBegin: true })
+        }
+        onSelectShuffle={() =>
+          loadRun('endless', { shuffle: true, category: null, autoBegin: true })
+        }
+        onSelectCategory={(cat) =>
+          loadRun('endless', { shuffle: false, category: cat, autoBegin: true })
+        }
         onSelectDaily={(dStr) => loadRun('daily', { dateStr: dStr })}
         onClose={() => setDiveLogOpen(false)}
       />

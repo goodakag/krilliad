@@ -8,13 +8,14 @@ See [GAME_DESIGN.md](GAME_DESIGN.md) for the full Game Design Document, state ma
 
 ## Highlights
 
-- **741 Prompts (247 Handcrafted + 494 Procedural)** across everyday life, pop culture, movies, video games, music, food, animals, geography, science, myth, and history — all verified across all 6 rarity tiers (`Plankton` → `One in a Krillion`).
-- **Built-in Client-Side Autocorrect Engine** — Instant (`<1ms`), zero-backend matching for every player out of the box: keyboard-weighted Damerau-Levenshtein, 3-vowel-class Double-Metaphone-Plus + consonant skeletons (English + Italian/Greek/Spanish/German borrowed terms), number-word/conjunction/qualifier normalization, short-word transposition/doubled-letter/prefix tolerance, and strict anti-hijack guards.
-- **1:1 Retro Pixel Visuals & Web Audio** — 32×32 handcrafted pixel tier icons & 7 unlockable mascot buddies (plus gilded variants), procedural stepped pixel sun, cloud banks, trawler, 4-zone parallax abyssal strata, and 14+ synthesized Web Audio cues.
+- **747 Prompts Organized Across 12 Clean Categories** (`Food & Drink`, `Animals`, `Nature & Space`, `Science`, `Geography`, `Movies & TV`, `Music`, `Games`, `Sports`, `History & Myth`, `Arts & Literature`, `Everyday & Brands`) — 247 deeply expanded handcrafted prompts + 500 procedural prompts backed by 380+ wild animals, 197 world capitals, 194 countries, 118 elements, and 50 U.S. states.
+- **Built-In Two-Speed Autocorrect Engine** — Instant (`<1ms`), zero-setup client-side matching for every player: keyboard-staggered Damerau-Levenshtein, 3-vowel-class Double-Metaphone-Plus + consonant skeletons (English + borrowed Italian/Greek/Spanish/German terms), unique surname & multi-word sub-phrase matching (`picasso`, `van gogh`, `elm street`), number/conjunction/qualifier normalization, and anti-hijack guards. High-certainty typos auto-lock smoothly while borderline guesses show a one-tap confirmation pill.
+- **100% Optional Advanced Kev Integration** — Tucked inside **Settings → Advanced (Optional)** for power users who want to connect their own [Kev](https://github.com/jaredpalmer/kev) `/v1/systemone` server for AI judging of off-chart answers (completely off by default).
+- **Effortless Unlimited Play** — One-click `NEXT DIVE ▶` & `Enter` shortcut right at the top of Results, intro `◀ / ▶` dive steppers, mid-dive `NEW DIVE ⏭` skip, and instant 12-category dives in the Dive Log.
 
 ## Modes
 
-- **Endless Dives (`∞ Classic`)** — Unlimited numbered 7-round dives (`#1, #2, #3...` + Shuffle), Dive Log grid, and full answer sheet reveals.
+- **Endless Dives (`∞ Classic`)** — Unlimited numbered 7-round dives (`#1, #2, #3...`), Shuffle, 12 Category Dives, Dive Log grid, and full answer sheet reveals.
 - **Infinite Abyss (`∞∞ Marathon`)** — Unlimited consecutive rounds past `7,000m` into procedural deep-mantle ocean milestones with no round cap.
 - **Daily Dive (`↓ Daily #N`)** — Deterministic daily 7-prompt dives seeded by calendar date + Archive Calendar.
 
