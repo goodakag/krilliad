@@ -558,6 +558,8 @@ export function createDescentEngine(
   let lastDepthLabel = '';
   let lastVignetteKey = -1;
   let roundCount = 0;
+  /** Daillirk: consecutive peak landings. The full jackpot is saved for a perfect 7-for-7 climb. */
+  let peakStreak = 0;
   let plungeDepth = 0;
   let chipOffsetX = 0;
   let cardOffsetBottom = 210;
@@ -671,7 +673,7 @@ export function createDescentEngine(
     const banner = document.createElement('div');
     banner.className = 'ds-jackpot';
     banner.innerHTML = `<div class="jp-rays"></div><div class="jp-card ds-px"><div class="jp-kicker">★ ★ ★</div><div class="jp-title"></div><div class="jp-ans"></div><div class="jp-pts"></div></div>`;
-    banner.querySelector('.jp-title')!.textContent = sky ? 'TOP OF THE SKY' : 'ONE IN A KRILLIAD';
+    banner.querySelector('.jp-title')!.textContent = sky ? 'PERFECT CLIMB' : 'ONE IN A KRILLIAD';
     banner.querySelector('.jp-ans')!.textContent = `“${answer}”`;
     banner.querySelector('.jp-pts')!.textContent = `+${points} PTS`;
     stageEl.appendChild(banner);
@@ -1571,6 +1573,7 @@ export function createDescentEngine(
       displayDepth = 0;
       lastDisplayDepthInt = -1;
       roundCount = 0;
+      peakStreak = 0;
       updateScoreHud(0, false);
       promptCountEl.textContent = polarity === 'daillirk' ? 'SEA LEVEL' : 'SURFACE';
       renderDots(ROUNDS_PER_DIVE);
@@ -1888,9 +1891,14 @@ export function createDescentEngine(
             }
           }
 
+          if (isDaillirk) peakStreak = fxTier === 'krillion' ? peakStreak + 1 : 0;
+          // Daillirk's peak is where basic answers go, so it is common; only a perfect climb earns the jackpot.
+          const fullJackpot = fxTier === 'krillion' && (!isDaillirk || peakStreak === 7);
           audio.event(
-            fxTier === 'krillion'
+            fullJackpot
               ? 'krillion'
+              : fxTier === 'krillion'
+                ? 'land_big'
               : fxTier === 'plankton' || fxTier === 'tooclever'
                 ? 'land_small'
                 : 'land_big',
@@ -1953,7 +1961,8 @@ export function createDescentEngine(
               scheduleTimeout(() => dimEl.classList.remove('on'), 2300);
               break;
             case 'krillion': {
-              celebrateJackpot(isDaillirk, payload.answerText, payload.points);
+              if (fullJackpot) celebrateJackpot(isDaillirk, payload.answerText, payload.points);
+              else spawnSparks(landX, landY, '#ffd166', 26, 0.85);
               orbitMode = 'hold';
               orbitCenter = { x: landX, d: destDepth };
               landed.classList.add('perched');
