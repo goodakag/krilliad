@@ -1676,6 +1676,7 @@ export function createDescentEngine(
       }
 
       if (!payload.tier) {
+        peakStreak = 0;
         phase = 'plunge';
         triggerShake();
         triggerCrtZap();

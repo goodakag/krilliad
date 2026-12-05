@@ -1,6 +1,6 @@
 # KRILLIAD — Game Design Document
 
-**KRILLIAD** is an original, ad-free, endless pixel-art word game in the depth-dive genre, built with **Vite + React 19 + TypeScript** for static hosting on **GitHub Pages**. Its art, audio and prompt bank are its own.
+**KRILLIAD** is an original, ad-free, endless pixel-art word game in the depth-dive genre, built with **Vite + React 19 + TypeScript** for static hosting on **GitHub Pages**.
 
 ---
 

@@ -10,7 +10,7 @@ Status key: **[x]** done and verified (tests, build, or a browser run) · **[ ]*
 4. [x] Local matches register in about 20–70ms (measured in a headless browser).
 5. [x] The typo budget scales with length: 1 edit up to 5 letters, 2 up to 9, 3 beyond.
 6. [x] Clear typos lock in automatically. The auto-accept rate on a typo sweep went from 85.8% to 92.7%.
-7. [x] False accepts on the same sweep stayed at about 1% (19 of 1,991).
+7. [x] False accepts on the same sweep stayed at about 1% (19 of 1,991). A sound-alike guess now needs to be close in spelling too (quokka no longer counts as Coca-Cola), and the typo acceptance rate did not drop.
 8. [x] Typos in a leading article are stripped (`teh`, `hte`, `thr`, `tge`, `rhe`).
 9. [x] Class-noun guard: a bare `squirrel` no longer resolves to *Rock squirrel*, and a bare `worm` no longer resolves to *Worm lizard*.
 10. [x] The guard covers the leading-token, trailing-token and solo-token sub-phrase rules, the core-form map and the fuzzy forms.
@@ -19,7 +19,7 @@ Status key: **[x]** done and verified (tests, build, or a browser run) · **[ ]*
 13. [x] The reject message shows immediately, no longer held back by a scanning state.
 14. [x] The submit button shows a small `…` only during the rare capped wait.
 15. [x] When the timer runs out, the typed text is still judged in both polarities.
-16. [x] The encyclopedia tier is capped at Deep Cut. It can never award One in a Krilliad.
+16. [x] The encyclopedia and Kev / AI judges are both capped at Deep Cut. Neither can award One in a Krilliad.
 17. [x] The optional Kev / AI judge runs only after both local matching and the encyclopedia fail.
 18. [x] Kev stays fully optional, under Settings → Advanced. It takes an OpenRouter, OpenAI or Gemini key.
 19. [ ] Per-answer "why was this rejected?" hint. *Not done: it risks giving answers away.*
@@ -64,7 +64,7 @@ Status key: **[x]** done and verified (tests, build, or a browser run) · **[ ]*
 52. [x] At most 1–3 top-tier answers per prompt (scaled by bank size).
 53. [x] Top-tier answers fell from 11.2% of curated answers to 1.1%.
 54. [x] A test guards the cap.
-55. [x] Daillirk peak landings no longer trigger the jackpot every round. It is reserved for a perfect 7-for-7 climb.
+55. [x] Daillirk peak landings no longer trigger the jackpot every round. It is reserved for a perfect 7-for-7 climb, and a miss resets the count. Both cases were checked in a browser.
 56. [x] Reduced-motion fallback for the banner.
 57. [ ] A share card variant for jackpot answers. *Not done.*
 58. [ ] A lifetime jackpot counter in the Dive Log. *Not done.*
@@ -115,7 +115,13 @@ Status key: **[x]** done and verified (tests, build, or a browser run) · **[ ]*
 94. [x] Reduced motion, low-power mode and a high-contrast / colorblind palette.
 95. [x] The meadow scenery is cached as a stamp per width.
 96. [x] README and design doc rewritten to describe the game as it is now (247 curated + 594 generated prompts, about 107,000 answers).
-97. [ ] Lazy-load the large answer-data chunks (about 520KB gzipped in total) after first paint. *Not done.*
+97. [ ] Lazy-load the large answer-data chunks (about 520KB gzipped in total) after first paint. *Not done. Measured: the title screen appears in about 0.45s, or about 1.25s with the CPU slowed 4×, so this was not urgent.*
 98. [ ] Offline play / PWA. *Not done.*
 99. [ ] Automated visual regression screenshots in CI. *Not done.*
 100. [ ] Deploy to GitHub Pages. *Not done: pushing is left to the owner (`git push` triggers the included workflow).*
+
+## Known limits
+
+- Typing a dish that starts with a valid answer can still be accepted: "apple pie" for *Name a fruit* is accepted as Apple. The same leniency lets "apple" count as *Apple tree* on the tree prompt.
+- Letter prompts accept an entry's aliases even when the alias starts with a different letter.
+- About 1% of off-topic real words still get accepted as a similar-sounding answer (for example, moose → Mousse).

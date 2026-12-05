@@ -1902,7 +1902,7 @@ export function matchAnswer(
         const autoAccept =
           !confirmEveryCorrection &&
           ((top.confidence >= 0.8 && margin >= 0.05 && !top.isSubPhrase && smallEdit) ||
-            (top.confidence >= 0.88 && margin >= 0.06 && !top.isSubPhrase) ||
+            (top.confidence >= 0.88 && margin >= 0.06 && !top.isSubPhrase && top.rawDist <= typoBudget + 1) ||
             (top.confidence >= 0.9 && margin >= 0.08 && smallEdit));
 
         if (isConfirmed || autoAccept) {

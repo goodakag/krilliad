@@ -15,9 +15,13 @@ const plants = getPlantLexicon;
 const objects = getObjectLexicon;
 const jobs = getJobLexicon;
 /** Raw produce and drinks, not dishes. Condiments and sauces (wasabi, salsa) still count as food from that cuisine. */
-const INGREDIENT = ['fruit', 'vegetable', 'grain', 'legume', 'nut', 'seed', 'drink'];
+const INGREDIENT = ['fruit', 'vegetable', 'grain', 'legume', 'nut', 'seed', 'drink', 'herb', 'spice', 'pepper', 'candy', 'chocolate'];
 const SWEET = ['dessert', 'candy', 'chocolate', 'cookie', 'cake', 'pastry', 'icecream', 'fruit'];
 const BOOZE = ['beer', 'wine', 'spirit', 'cocktail'];
+/** The prompt itself rules these out ("not plain cake or ice cream"). */
+const PLAIN_DESSERTS = new Set(['Ice cream', 'Cake', 'Whipped cream', 'Vanilla cake']);
+/** Chocolate-dipped treats that lack the chocolate tag. */
+const CHOCOLATE_COATED = new Set(['Pocky', 'Rocky Road']);
 
 /**
  * Curated prompt → lexicon tag query. The curated bank keeps its hand-placed tiers and quips;
@@ -44,21 +48,21 @@ export const PROMPT_TAG_QUERIES: Record<string, PromptQuery> = {
   'cur-soda': { from: food, all: ['soda'] },
   'cur-spice': { from: food, any: ['spice', 'herb'], none: ['drink', 'dish', 'tea'] },
   'cur-candy-bar': { from: food, all: ['candy', 'chocolate'] },
-  'cur-candy-nonchoc': { from: food, all: ['candy'], none: ['chocolate'] },
+  'cur-candy-nonchoc': { from: food, all: ['candy'], none: ['chocolate'], where: (e) => !CHOCOLATE_COATED.has(e.name) },
   'cur-ice-cream': { from: food, all: ['icecream'] },
   'cur-cocktail': { from: food, all: ['cocktail'] },
   'cur-fruit': { from: food, all: ['fruit'], none: ['drink', 'dish', 'dessert'] },
   'cur-vegetable': { from: food, all: ['vegetable'], none: ['drink', 'dish'] },
   'cur-bread': { from: food, all: ['bread'], none: ['dish', 'sandwich'] },
   'cur-soup': { from: food, all: ['soup'] },
-  'cur-coffee': { from: food, all: ['coffee'] },
+  'cur-coffee': { from: food, all: ['coffee'], none: ['cocktail'] },
   'cur-tea': { from: food, all: ['tea'] },
   'cur-berry': { from: food, all: ['berry'], none: ['drink', 'dessert'] },
   'cur-cake': { from: food, all: ['cake'] },
   'cur-citrus-tropical': { from: food, all: ['fruit'], any: ['citrus', 'tropical'], none: ['drink', 'dessert'] },
-  'cur-cake-dessert': { from: food, all: ['pastry'] },
+  'cur-cake-dessert': { from: food, all: ['pastry'], none: ['dumpling', 'snack', 'dish'] },
   'cur-spice-blend': { from: food, any: ['dish', 'street'], none: ['drink'] },
-  'cur-drink-non': { from: food, any: ['soda', 'juice'], none: BOOZE },
+  'cur-drink-non': { from: food, any: ['soda', 'juice'], none: BOOZE, where: (e) => e.name !== 'Club soda' },
   'cur-kitchen-sauce': { from: food, all: ['salad'] },
   'cur-drink-wine': { from: food, all: ['wine'] },
   'cur-noodle': { from: food, all: ['noodle'] },
@@ -73,7 +77,7 @@ export const PROMPT_TAG_QUERIES: Record<string, PromptQuery> = {
   'cur-b7-bean': { from: food, any: ['legume', 'bean'], none: ['dish', 'soup', 'stew', 'drink', 'snack'] },
   'cur-b7-mushroom': { from: food, all: ['mushroom'], none: ['dish', 'soup', 'drink'] },
   'cur-b7-kitchen-herb-veg': { from: food, any: ['leafy', 'root', 'squash'], none: ['dish', 'drink'] },
-  'cur-b7-kitchen-herb-spice-world': { from: food, all: ['dessert'], none: ['icecream', 'drink'] },
+  'cur-b7-kitchen-herb-spice-world': { from: food, all: ['dessert'], none: ['icecream', 'drink'], where: (e) => !PLAIN_DESSERTS.has(e.name) },
   'cur-b7-kitchen-herb-spice-tea': { from: food, all: ['dumpling'] },
   'cur-b7-kitchen-herb-cheese-drink': { from: food, all: ['beer'] },
   'cur-b7-kitchen-herb-cheese-drink-snack': { from: food, all: ['snack'], none: SWEET },

@@ -388,7 +388,7 @@ describe('Food, plant, object & job lexicons', () => {
     const cases: [string, string][] = [
       ['cur-cheese', 'comte'], ['cur-fruit', 'jabuticaba'], ['cur-tree', 'dawn redwood'],
       ['cur-b7-flower', 'protea'], ['cur-instrument', 'hurdy gurdy'], ['cur-b7-tool', 'spokeshave'],
-      ['cur-profession', 'farrier'], ['cur-clothing', 'dirndl'], ['cur-b7-japanese-food', 'wasabi'],
+      ['cur-profession', 'farrier'], ['cur-clothing', 'dirndl'], ['cur-b7-japanese-food', 'korokke'],
     ];
     for (const [id, a] of cases) expect(accepts(id, a), `${id} ← ${a}`).toBe(true);
   });

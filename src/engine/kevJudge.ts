@@ -181,8 +181,8 @@ export function resolveKevProvider(
   };
 }
 
+/** AI-judged answers top out at Deep Cut: One in a Krilliad is reserved for 1-3 hand-picked answers per prompt. */
 function scoreToTier(score: number): TierId {
-  if (score >= 4.4) return 'krillion';
   if (score >= 3.5) return 'deepcut';
   if (score >= 2.5) return 'rare';
   if (score >= 1.6) return 'schooler';
