@@ -2016,46 +2016,10 @@ body,
     rgba(77, 227, 255, 0.65) 0px 0px 0px 3px;
 }
 
-.kr-catch-sheet {
-  background: rgba(8, 16, 32, 0.92);
-  border: 1px solid rgb(27, 48, 80);
-  border-top: 0;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.kr-sheet-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.kr-sheet-tier {
-  font-size: 14px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.kr-sheet-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.kr-sheet-chip {
-  font-size: 14px;
-  padding: 2px 7px;
-  background: rgba(16, 29, 51, 0.9);
-  border: 1px solid rgba(125, 147, 184, 0.3);
-  color: var(--color-drift);
-}
-
-.kr-sheet-chip.picked {
-  color: var(--color-foam);
-  border-color: var(--color-lumen-cyan);
-  background: rgba(77, 227, 255, 0.14);
+.kr-catch-row,
+.kr-catch-row:hover {
+  cursor: default;
+  background: rgba(16, 29, 51, 0.85);
 }
 
 .btn-descend {
@@ -2497,6 +2461,117 @@ body,
 }
 
 /* =========================================================
+   FUN UPGRADES: STREAK PILL, REEF SAMPLE, SCANNING, BADGES
+   ========================================================= */
+
+.ds-streak-pill {
+  position: absolute;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  padding: 4px 12px 3px;
+  font-size: 14px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--tier-krillion);
+  background: rgba(16, 29, 51, 0.9);
+  border: 1px solid rgba(255, 209, 102, 0.55);
+  box-shadow: 0 0 16px rgba(255, 93, 143, 0.35);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: ds-rise-in 0.25s var(--ds-ease-snap) backwards;
+}
+
+.ds-scanning-pill {
+  position: absolute;
+  left: 50%;
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 12;
+  padding: 5px 14px 4px;
+  font-size: 15px;
+  letter-spacing: 0.14em;
+  color: var(--color-lumen-cyan);
+  background: rgba(8, 16, 32, 0.92);
+  border: 1px solid rgba(77, 227, 255, 0.65);
+  box-shadow: 0 0 16px rgba(77, 227, 255, 0.3);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: ds-scan-pulse 1s ease-in-out infinite;
+}
+
+@keyframes ds-scan-pulse {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.ds-feedback-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.kr-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.kr-badge {
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 9px 2px;
+  background: rgba(16, 29, 51, 0.92);
+  border: 1px solid rgba(77, 227, 255, 0.45);
+  color: var(--color-foam);
+}
+
+.kr-unlock-banner {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: rgba(24, 34, 58, 0.95);
+  border: 1px solid var(--tier-krillion);
+  box-shadow: 0 0 18px rgba(255, 209, 102, 0.25);
+}
+
+.kr-wiki-tag {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  padding: 1px 6px;
+  background: rgba(77, 227, 255, 0.14);
+  border: 1px solid rgba(77, 227, 255, 0.55);
+  color: var(--color-lumen-cyan);
+}
+
+@media (max-width: 520px) {
+  .ds-mode-pills {
+    gap: 6px;
+  }
+  .ds-mode-pill {
+    font-size: 13px;
+    padding: 5px 8px 4px;
+    letter-spacing: 0.08em;
+  }
+  .ds-streak-pill {
+    top: 64px;
+    font-size: 12px;
+  }
+}
+
+/* =========================================================
    DESKTOP >= 700px BREAKPOINT
    ========================================================= */
 
@@ -2610,4 +2685,209 @@ body,
   transition-duration: 0.01ms !important;
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
+}
+
+/* =========================================================
+   DAILLIRK TWIN POLARITY & GLASSMORPHIC POLISH
+   ========================================================= */
+
+.ds-pod,
+.ds-card {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.ds-mode-pill {
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border-radius: 2px;
+  transition: color 0.16s, border-color 0.16s, box-shadow 0.16s, transform 0.14s var(--ds-ease-snap), background 0.16s;
+}
+
+.ds-mode-pill:hover {
+  transform: translateY(-1px);
+}
+
+.ds-begin-btn {
+  background: linear-gradient(180deg, rgba(22, 41, 72, 0.96), rgba(11, 22, 40, 0.98));
+  border-radius: 2px;
+}
+
+.ds-polarity-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 4px auto 10px;
+  padding: 4px;
+  background: rgba(8, 15, 29, 0.86);
+  border: 1px solid rgba(125, 147, 184, 0.34);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
+.ds-polarity-btn {
+  font-family: var(--font-mono-ui);
+  font-size: 16px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-drift);
+  padding: 5px 14px 3px;
+  transition: color 0.16s, background 0.16s, border-color 0.16s, box-shadow 0.16s, transform 0.14s var(--ds-ease-snap);
+}
+
+.ds-polarity-btn:hover {
+  color: var(--color-foam);
+}
+
+.ds-polarity-btn.active {
+  color: #4de3ff;
+  background: rgba(18, 37, 64, 0.96);
+  border-color: rgba(77, 227, 255, 0.72);
+  box-shadow: 0 0 14px rgba(77, 227, 255, 0.28);
+}
+
+.ds-polarity-btn.daillirk-opt.active {
+  color: #ffd166;
+  background: rgba(44, 24, 62, 0.96);
+  border-color: rgba(255, 209, 102, 0.78);
+  box-shadow: 0 0 16px rgba(255, 110, 168, 0.35), 0 0 10px rgba(255, 209, 102, 0.25);
+}
+
+.ds-streak-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  padding: 2px 8px 1px;
+  margin-top: 4px;
+  border: 1px solid rgba(255, 209, 102, 0.55);
+  background: rgba(255, 209, 102, 0.12);
+  color: #ffd166;
+  text-shadow: 0 0 8px rgba(255, 209, 102, 0.45);
+}
+
+/* Inverted Daillirk sky & aurora polarity */
+.ds-root[data-polarity='daillirk'],
+.daillirk {
+  --color-abyss: #0c0d24;
+  --color-shallow: #1d1846;
+  --color-line: #342b68;
+  --color-lumen-cyan: #ffd166;
+  --color-lumen-pink: #ff6ea8;
+}
+
+.ds-root[data-polarity='daillirk'] {
+  background: radial-gradient(circle at 50% 20%, #2a205c 0%, #0e1330 62%, #080a1c 100%);
+}
+
+.ds-root[data-polarity='daillirk'] .ds-chip::after {
+  content: '▲';
+}
+
+.ds-root[data-polarity='daillirk'] .ds-card {
+  background: rgba(25, 20, 56, 0.93);
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 209, 102, 0.38),
+    rgba(0, 0, 0, 0.62) 0px 0px 50px,
+    rgba(25, 14, 48, 0.65) 0px 0px 34px inset;
+  filter: drop-shadow(0 8px 24px rgba(10, 4, 24, 0.65)) drop-shadow(0 0 3px rgba(255, 110, 168, 0.45));
+}
+
+.ds-root[data-polarity='daillirk'] .ds-card .rnd {
+  color: #ffd166;
+}
+
+.ds-root[data-polarity='daillirk'] .ds-card .prompt {
+  text-shadow:
+    rgba(255, 240, 215, 0.28) 0px 0px 16px,
+    rgba(255, 110, 168, 0.22) 2px 0px,
+    rgba(255, 209, 102, 0.22) -2px 0px;
+}
+
+.ds-root[data-polarity='daillirk'] .ds-pod {
+  background: linear-gradient(rgba(30, 23, 66, 0.94), rgba(18, 15, 44, 0.94));
+  box-shadow:
+    inset 0 0 0 2px rgba(68, 52, 118, 0.88),
+    rgba(255, 209, 102, 0.1) 0px 2px inset;
+}
+
+.ds-root[data-polarity='daillirk'] .ds-depth-num {
+  color: #ffd166;
+  text-shadow: rgba(255, 209, 102, 0.55) 0px 0px 12px;
+}
+
+.ds-root[data-polarity='daillirk'] .ds-depth-num.crank {
+  animation: ds-crank-jolt-up 0.12s var(--ds-ease-snap) 1;
+}
+
+@keyframes ds-crank-jolt-up {
+  0% {
+    transform: translateY(0px);
+  }
+  45% {
+    transform: translateY(-3px) scale(1.06);
+  }
+  100% {
+    transform: translateY(0px);
+  }
+}
+
+.ds-root[data-polarity='daillirk'] .ds-mode-pill {
+  background: rgba(22, 18, 52, 0.86);
+  border-color: rgba(84, 65, 140, 0.8);
+}
+
+.ds-root[data-polarity='daillirk'] .ds-mode-pill:hover {
+  border-color: rgba(255, 209, 102, 0.72);
+}
+
+.ds-root[data-polarity='daillirk'] .ds-mode-pill.active {
+  color: #ffd166;
+  border-color: #ffd166;
+  background: rgba(42, 27, 74, 0.95);
+  box-shadow: 0 0 14px rgba(255, 209, 102, 0.28);
+}
+
+.ds-root[data-polarity='daillirk'] .ds-begin-btn {
+  background: linear-gradient(180deg, rgba(44, 26, 74, 0.96), rgba(22, 16, 46, 0.98));
+  animation-name: ds-btn-rise;
+  box-shadow:
+    rgb(12, 13, 36) 0px 0px 0px 3px,
+    rgb(255, 209, 102) 0px 0px 0px 6px,
+    rgb(74, 34, 86) 0px 6px 0px 6px,
+    rgba(255, 110, 168, 0.35) 0px 0px 26px;
+}
+
+@keyframes ds-btn-rise {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.ds-root[data-polarity='daillirk'] .ds-begin-btn:hover {
+  box-shadow:
+    rgb(12, 13, 36) 0px 0px 0px 3px,
+    rgb(255, 110, 168) 0px 0px 0px 6px,
+    rgb(74, 34, 86) 0px 6px 0px 6px,
+    rgba(255, 110, 168, 0.6) 0px 0px 34px;
+}
+
+.ds-root[data-polarity='daillirk'] .ds-score-num {
+  color: #ff6ea8;
+  text-shadow: 0 0 12px rgba(255, 110, 168, 0.5);
+}
+
+.ds-root[data-polarity='daillirk'] .ds-fuse-fill {
+  background: linear-gradient(90deg, #ff6ea8, #ffd166);
 }

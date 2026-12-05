@@ -4,7 +4,11 @@ import { CURATED_PROMPTS } from '../../data/curatedPrompts';
 import { PROCEDURAL_PROMPTS } from '../../data/proceduralPrompts';
 import {
   ALL_PROMPTS,
+  addDays,
+  calculateDailyStreak,
   dailyDiveNumber,
+  formatShortDate,
+  getBlitzDive,
   getCategoryDive,
   getDailyDive,
   getEndlessDive,
@@ -23,6 +27,13 @@ import {
   buildShareText,
   pointsToDepth,
 } from '../tiers';
+import {
+  evaluateWikiEntity,
+  getWikiRuleForPrompt,
+  isTitleCloseEnough,
+  parseProceduralConstraints,
+  sitelinksToTier,
+} from '../wikiJudge';
 
 describe('Tiers & scoring', () => {
   it('defines exact Krillion tier point values and depth conversions', () => {
@@ -61,6 +72,17 @@ describe('Tiers & scoring', () => {
     expect(share).toContain('Krilliad ∞ #3 🦐');
     expect(share).toContain('395/700 (-3,950m)');
     expect(share).toContain('🫧🐟🦑🏮🌟🤡⬛');
+
+    const blitzShare = buildShareText(
+      'blitz',
+      1,
+      295,
+      2950,
+      ['schooler', 'rare', 'krillion', 'deepcut', 'plankton', 'tooclever', null],
+      false,
+    );
+    expect(blitzShare).toContain('Krilliad Blitz ⚡ 🦐');
+    expect(blitzShare).toContain('295/700 (-2,950m)');
   });
 });
 
@@ -105,6 +127,16 @@ describe('Answer normalization & fuzzy matcher', () => {
 
     const instant = matchAnswer(desert, 'thorny devl', false, null);
     expect(instant.kind).toBe('match');
+  });
+
+  it('never lets a bare class noun claim a specific multi-word answer', () => {
+    expect(matchAnswer(desert, 'gobi bear', true).kind).toBe('match');
+    expect(matchAnswer(desert, 'bear', true).kind).toBe('reject');
+    const picasso = CURATED_PROMPTS.flatMap((p) => p.answers).find((a) => a.display === 'Pablo Picasso');
+    if (picasso) {
+      const prompt = CURATED_PROMPTS.find((p) => p.answers.includes(picasso))!;
+      expect(matchAnswer(prompt, 'picasso', true).kind).toBe('match');
+    }
   });
 
   it('rejects empty or invalid answers without false fuzzy matches', () => {
@@ -269,7 +301,7 @@ describe('Answer normalization & fuzzy matcher', () => {
     vi.stubGlobal('fetch', fetchMock);
     try {
       // Disabled -> never hits network
-      const offOutcome = await adjudicateAnswer(supermarket, 'Eataly', false, null, 0, {
+      const offOutcome = await adjudicateAnswer(supermarket, 'Blockbuster', false, null, 0, {
         enabled: false,
         endpoint: 'http://127.0.0.1:8009',
       });
@@ -277,13 +309,13 @@ describe('Answer normalization & fuzzy matcher', () => {
       expect(fetchMock).not.toHaveBeenCalled();
 
       // Enabled -> uses Kev /v1/systemone
-      const onOutcome = await adjudicateAnswer(supermarket, 'Eataly', false, null, 0, {
+      const onOutcome = await adjudicateAnswer(supermarket, 'Blockbuster', false, null, 0, {
         enabled: true,
         endpoint: 'http://127.0.0.1:8009',
       });
       expect(onOutcome.kind).toBe('match');
       if (onOutcome.kind === 'match') {
-        expect(onOutcome.entry.display).toBe('Eataly');
+        expect(onOutcome.entry.display).toBe('Blockbuster');
         expect(onOutcome.entry.tier).toBe('deepcut');
       }
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -311,6 +343,17 @@ describe('Prompt banks integrity & infinite deck scheduling', () => {
     expect(CURATED_PROMPTS.length).toBeGreaterThanOrEqual(240);
     expect(PROCEDURAL_PROMPTS.length).toBeGreaterThanOrEqual(450);
     expect(ALL_PROMPTS.length).toBeGreaterThanOrEqual(730);
+  });
+
+  it('keeps answer text clean: no draft markers or dropped apostrophes', () => {
+    for (const p of ALL_PROMPTS) {
+      for (const a of p.answers) {
+        for (const s of [a.display, ...(a.aliases ?? [])]) {
+          expect(/\?\s*no$/i.test(s), `Draft marker "${s}" in ${p.id}`).toBe(false);
+          expect(/[A-Za-z] s(\s|$)/.test(s.replace(/series s\b/i, '')), `Dropped apostrophe "${s}" in ${p.id}`).toBe(false);
+        }
+      }
+    }
   });
 
   it('ensures every prompt has unique ID, all 6 tiers covered, and no duplicate answers', () => {
@@ -378,5 +421,143 @@ describe('Prompt banks integrity & infinite deck scheduling', () => {
     const dolphin = oceanMammals.answers.find((a) => a.display === 'Dolphin')!;
     expect(dolphin.tier).toBe('plankton');
     expect(oceanMammals.answers.length).toBeGreaterThanOrEqual(20);
+
+    // Specific curated category overrides
+    expect(CURATED_PROMPTS.find((p) => p.id === 'cur-pasta')?.category).toBe('Food & Drink');
+    expect(CURATED_PROMPTS.find((p) => p.id === 'cur-spice')?.category).toBe('Food & Drink');
+    expect(CURATED_PROMPTS.find((p) => p.id === 'cur-b7-breakfast')?.category).toBe('Food & Drink');
+    expect(CURATED_PROMPTS.find((p) => p.id === 'cur-flower-2')?.category).toBe('Movies & TV');
+    expect(CURATED_PROMPTS.find((p) => p.id === 'cur-b7-star-wars')?.category).toBe('Movies & TV');
+    expect(CURATED_PROMPTS.find((p) => p.id === 'cur-b7-zelda')?.category).toBe('Games');
+    expect(CURATED_PROMPTS.find((p) => p.id === 'cur-music-3')?.category).toBe('Music');
+    expect(CURATED_PROMPTS.find((p) => p.id === 'cur-tree')?.category).toBe('Nature & Space');
+    expect(CURATED_PROMPTS.find((p) => p.id === 'cur-olympic-host')?.category).toBe('Geography');
+  });
+
+  it('guarantees zero repeated prompts across 30+ consecutive Daily Dives and tracks streaks', () => {
+    const seenAcrossMonth = new Set<string>();
+    const start = '2026-12-01';
+    for (let i = 0; i < 30; i++) {
+      const dateStr = addDays(start, i);
+      const dive = getDailyDive(dateStr);
+      expect(dive).toHaveLength(ROUNDS_PER_DIVE);
+      expect(new Set(dive.map((p) => p.id)).size).toBe(ROUNDS_PER_DIVE);
+      for (const p of dive) {
+        expect(seenAcrossMonth.has(p.id), `Repeated daily prompt ${p.id} on ${dateStr}`).toBe(false);
+        seenAcrossMonth.add(p.id);
+      }
+    }
+    expect(seenAcrossMonth.size).toBe(210);
+    expect(formatShortDate('2026-12-04')).toBe('Dec 4');
+    expect(formatShortDate('2026-01-19')).toBe('Jan 19');
+
+    expect(
+      calculateDailyStreak(
+        {
+          '2026-12-02': { score: 200 },
+          '2026-12-03': { score: 310 },
+          '2026-12-04': { score: 420 },
+        },
+        '2026-12-04',
+      ),
+    ).toBe(3);
+
+    const blitz = getBlitzDive(new Set());
+    expect(blitz.prompts).toHaveLength(ROUNDS_PER_DIVE);
+  });
+});
+
+describe('Built-in Live Encyclopedia Verifier (wikiJudge)', () => {
+  it('parses procedural constraints accurately and enforces closed-set guards', () => {
+    const c1 = parseProceduralConstraints('Name a wild animal starting with the letter K');
+    expect(c1.startsWithLetters).toEqual(['K']);
+
+    const c2 = parseProceduralConstraints('Name a wild animal whose common name does NOT contain the letter E');
+    expect(c2.doesNotContainLetter).toBe('E');
+
+    const c3 = parseProceduralConstraints('Name a wild animal with a double letter in its name (e.g. Giraffe)');
+    expect(c3.doubleLetter).toBe(true);
+
+    const pokemonPrompt = CURATED_PROMPTS.find((p) => p.id === 'cur-pokemon-type')!;
+    const presidentPrompt = CURATED_PROMPTS.find((p) => p.id === 'cur-us-president')!;
+    const elementPrompt = CURATED_PROMPTS.find((p) => p.id === 'cur-elements-common')!;
+    expect(getWikiRuleForPrompt(pokemonPrompt)?.closedSet).toBe(true);
+    expect(getWikiRuleForPrompt(presidentPrompt)?.closedSet).toBe(true);
+    expect(getWikiRuleForPrompt(elementPrompt)?.closedSet).toBe(true);
+
+    expect(sitelinksToTier(140)).toBe('schooler');
+    expect(sitelinksToTier(60)).toBe('rare');
+    expect(sitelinksToTier(24)).toBe('deepcut');
+    expect(sitelinksToTier(8)).toBe('krillion');
+
+    expect(isTitleCloseEnough('balatro', 'Balatro (video game)')).toBe(true);
+    expect(isTitleCloseEnough('foo', 'List of foo articles')).toBe(false);
+  });
+
+  it('verifies open-ended valid entities and strictly enforces exclusions and year ranges', () => {
+    const fishPrompt = CURATED_PROMPTS.find((p) => p.id === 'cur-fish')!;
+    const fishRule = getWikiRuleForPrompt(fishPrompt)!;
+    expect(fishRule.closedSet).toBeFalsy();
+
+    // Valid rare fish -> accepted
+    const opahHit = evaluateWikiEntity(
+      fishRule,
+      {
+        title: 'Opah',
+        description: 'genus of fishes',
+        claimQids: ['Q152'],
+        sitelinksCount: 22,
+      },
+      'opah',
+      fishPrompt.text,
+    );
+    expect(opahHit?.display).toBe('Opah');
+    expect(opahHit?.tier).toBe('deepcut');
+
+    // Shark excluded on "not a shark" prompt -> rejected!
+    const makoRejected = evaluateWikiEntity(
+      fishRule,
+      {
+        title: 'Shortfin mako shark',
+        description: 'species of shark in the family Lamnidae',
+        claimQids: ['Q152'],
+        sitelinksCount: 40,
+      },
+      'shortfin mako shark',
+      fishPrompt.text,
+    );
+    expect(makoRejected).toBeNull();
+
+    // 90s movie year range enforcement (1990..1999)
+    const ninetiesPrompt = CURATED_PROMPTS.find((p) => p.id === 'cur-b7-90s-movie')!;
+    const ninetiesRule = getWikiRuleForPrompt(ninetiesPrompt)!;
+    expect(
+      evaluateWikiEntity(
+        ninetiesRule,
+        {
+          title: 'Dark City (1998 film)',
+          description: '1998 neo-noir science fiction film by Alex Proyas',
+          claimQids: ['Q11424'],
+          sitelinksCount: 38,
+          year: 1998,
+        },
+        'Dark City',
+        ninetiesPrompt.text,
+      )?.tier,
+    ).toBe('deepcut');
+    expect(
+      evaluateWikiEntity(
+        ninetiesRule,
+        {
+          title: 'Inception',
+          description: '2010 science fiction action film',
+          claimQids: ['Q11424'],
+          sitelinksCount: 110,
+          year: 2010,
+        },
+        'Inception',
+        ninetiesPrompt.text,
+      ),
+    ).toBeNull();
   });
 });

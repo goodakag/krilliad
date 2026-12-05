@@ -14,7 +14,10 @@ export type SfxName =
   | 'surface'
   | 'blub'
   | 'descend'
-  | 'begin';
+  | 'begin'
+  | 'streak'
+  | 'unlock'
+  | 'sonar_scan';
 
 interface ToneOpts {
   type?: OscillatorType;
@@ -457,6 +460,27 @@ class DescentAudio {
         this.tone({ f0: 110, f1: 48, dur: 1.2, peak: 0.32 });
         this.tone({ type: 'triangle', f0: 784, dur: 0.5, peak: 0.12, lp: 3000 });
         this.tone({ type: 'triangle', f0: 523, dur: 0.75, peak: 0.12, lp: 3000, delay: 0.22 });
+        break;
+      case 'streak':
+        this.arp([659.25, 880, 1174.66, 1318.51], {
+          type: 'triangle',
+          step: 0.065,
+          dur: 0.28,
+          peak: 0.12,
+          lp: 3400,
+        });
+        break;
+      case 'unlock':
+        this.arp([523.25, 659.25, 783.99, 1046.5, 1318.51], {
+          type: 'triangle',
+          step: 0.08,
+          dur: 0.42,
+          peak: 0.16,
+          lp: 3800,
+        });
+        break;
+      case 'sonar_scan':
+        this.tone({ type: 'sine', f0: 1480, f1: 1620, dur: 0.11, a: 0.004, peak: 0.09, lp: 3200 });
         break;
     }
   }

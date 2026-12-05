@@ -39,6 +39,27 @@ export function addDays(dateStr: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
+export function formatShortDate(dateStr: string): string {
+  const [, m, d] = dateStr.split('-').map(Number);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  if (!m || !d || m < 1 || m > 12) return dateStr;
+  return `${months[m - 1]} ${d}`;
+}
+
+export function calculateDailyStreak(
+  dailyHistory: Record<string, { score: number }>,
+  todayStr: string = todayDateString(),
+): number {
+  let cursor = dailyHistory[todayStr] ? todayStr : addDays(todayStr, -1);
+  if (!dailyHistory[cursor]) return 0;
+  let streak = 0;
+  while (dailyHistory[cursor] && streak < 3650) {
+    streak += 1;
+    cursor = addDays(cursor, -1);
+  }
+  return streak;
+}
+
 export function dailyDiveNumber(dateStr: string): number {
   const [ey, em, ed] = EPOCH_DATE.split('-').map(Number);
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -48,17 +69,20 @@ export function dailyDiveNumber(dateStr: string): number {
   return Math.max(1, diffDays + 1);
 }
 
+function shuffleInPlace<T>(arr: T[], rng: () => number): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 function pickSeededSubset(pool: PromptItem[], count: number, seed: number): PromptItem[] {
   const rng = mulberry32(seed);
-  const copy = [...pool];
+  const copy = shuffleInPlace([...pool], rng);
   // Fisher-Yates partial shuffle with category diversity preference
   const picked: PromptItem[] = [];
   const usedCategories = new Set<string>();
-
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
 
   for (const item of copy) {
     if (picked.length >= count) break;
@@ -78,9 +102,146 @@ function pickSeededSubset(pool: PromptItem[], count: number, seed: number): Prom
   return picked;
 }
 
+const dailyCycleCache = new Map<number, PromptItem[][]>();
+
+function buildSingleCycle(
+  cycleIndex: number,
+  prevDayOf: Map<string, number>,
+): PromptItem[][] {
+  const daysPerCycle = Math.max(1, Math.floor(CURATED_PROMPTS.length / ROUNDS_PER_DIVE));
+  const cooldown = Math.min(30, daysPerCycle - 2);
+  const rng = mulberry32(hashString(`daily-cycle-v3:${cycleIndex}`));
+
+  const buckets = new Map<string, PromptItem[]>();
+  for (const p of CURATED_PROMPTS) {
+    const arr = buckets.get(p.category) ?? [];
+    arr.push(p);
+    buckets.set(p.category, arr);
+  }
+  for (const arr of buckets.values()) {
+    shuffleInPlace(arr, rng);
+  }
+  const catOrder = shuffleInPlace(Array.from(buckets.keys()), rng);
+
+  const isEligible = (item: PromptItem, day: number): boolean => {
+    const prevDay = prevDayOf.get(item.id);
+    if (prevDay === undefined) return true;
+    return daysPerCycle + day - prevDay >= cooldown;
+  };
+
+  const schedule: PromptItem[][] = [];
+  for (let day = 0; day < daysPerCycle; day++) {
+    const usedCats = new Set<string>();
+    const dayPrompts: PromptItem[] = [];
+
+    for (let slot = 0; slot < ROUNDS_PER_DIVE; slot++) {
+      // 1) Prefer non-empty category not used today that has an eligible (cooldown-cleared) prompt
+      let bestCat: string | null = null;
+      let bestCount = 0;
+      for (const cat of catOrder) {
+        if (usedCats.has(cat)) continue;
+        const arr = buckets.get(cat) ?? [];
+        const eligCount = arr.filter((p) => isEligible(p, day)).length;
+        if (eligCount > bestCount) {
+          bestCount = eligCount;
+          bestCat = cat;
+        }
+      }
+      // 2) Any category with an eligible prompt
+      if (!bestCat) {
+        for (const cat of catOrder) {
+          const arr = buckets.get(cat) ?? [];
+          const eligCount = arr.filter((p) => isEligible(p, day)).length;
+          if (eligCount > bestCount) {
+            bestCount = eligCount;
+            bestCat = cat;
+          }
+        }
+      }
+      // 3) Safety fallback to any remaining prompt (preferring largest gap)
+      if (!bestCat) {
+        for (const cat of catOrder) {
+          const arr = buckets.get(cat) ?? [];
+          if (arr.length > bestCount) {
+            bestCount = arr.length;
+            bestCat = cat;
+          }
+        }
+      }
+      if (!bestCat) break;
+
+      const bucket = buckets.get(bestCat)!;
+      let pickIdx = bucket.findIndex((p) => isEligible(p, day));
+      if (pickIdx < 0) {
+        // Choose oldest seen from previous cycle as fallback
+        pickIdx = 0;
+        let oldest = prevDayOf.get(bucket[0].id) ?? -999;
+        for (let k = 1; k < bucket.length; k++) {
+          const pd = prevDayOf.get(bucket[k].id) ?? -999;
+          if (pd < oldest) {
+            oldest = pd;
+            pickIdx = k;
+          }
+        }
+      }
+
+      const [item] = bucket.splice(pickIdx, 1);
+      dayPrompts.push(item);
+      usedCats.add(bestCat);
+    }
+
+    shuffleInPlace(dayPrompts, rng);
+    schedule.push(dayPrompts);
+  }
+
+  return schedule;
+}
+
+function buildDailyCycleSchedule(cycleIndex: number): PromptItem[][] {
+  const existing = dailyCycleCache.get(cycleIndex);
+  if (existing) return existing;
+
+  for (let c = 0; c <= cycleIndex; c++) {
+    if (dailyCycleCache.has(c)) continue;
+    const prevSchedule = c > 0 ? dailyCycleCache.get(c - 1) : undefined;
+    const prevDayOf = new Map<string, number>();
+    if (prevSchedule) {
+      prevSchedule.forEach((dayPrompts, dIdx) => {
+        for (const p of dayPrompts) {
+          prevDayOf.set(p.id, dIdx);
+        }
+      });
+    }
+    dailyCycleCache.set(c, buildSingleCycle(c, prevDayOf));
+  }
+
+  return dailyCycleCache.get(cycleIndex)!;
+}
+
 export function getDailyDive(dateStr: string): PromptItem[] {
-  const seed = hashString(`daily:${dateStr}`);
-  return pickSeededSubset(CURATED_PROMPTS, ROUNDS_PER_DIVE, seed);
+  const dayIndex = Math.max(0, dailyDiveNumber(dateStr) - 1);
+  const daysPerCycle = Math.max(1, Math.floor(CURATED_PROMPTS.length / ROUNDS_PER_DIVE));
+  const cycleIndex = Math.floor(dayIndex / daysPerCycle);
+  const slotInCycle = dayIndex % daysPerCycle;
+  const schedule = buildDailyCycleSchedule(cycleIndex);
+  return schedule[slotInCycle] ?? CURATED_PROMPTS.slice(0, ROUNDS_PER_DIVE);
+}
+
+export function getBlitzDive(seenIds: Set<string>): {
+  prompts: PromptItem[];
+  resetSeen: boolean;
+} {
+  let unseen = CURATED_PROMPTS.filter((p) => !seenIds.has(p.id));
+  let resetSeen = false;
+  if (unseen.length < ROUNDS_PER_DIVE) {
+    unseen = CURATED_PROMPTS;
+    resetSeen = true;
+  }
+  const seed = (Date.now() ^ hashString('blitz') ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+  return {
+    prompts: pickSeededSubset(unseen, ROUNDS_PER_DIVE, seed),
+    resetSeen,
+  };
 }
 
 export function getEndlessDive(diveNumber: number): PromptItem[] {

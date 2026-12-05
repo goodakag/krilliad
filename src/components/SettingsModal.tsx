@@ -42,6 +42,7 @@ export function SettingsModal({
       | 'lowPowerMode'
       | 'reducedMotion'
       | 'answerCorrections'
+      | 'liveEncyclopedia'
       | 'clearRejectedEntry'
       | 'shareLink'
       | 'kevEnabled'
@@ -51,10 +52,11 @@ export function SettingsModal({
   };
 
   const handleTestKev = async () => {
-    setKevStatus({ state: 'testing', msg: 'Pinging /v1/models…' });
+    setKevStatus({ state: 'testing', msg: 'Checking API key / server…' });
     const res = await testKevConnection({
       endpoint: prefs.kevEndpoint,
       apiKey: prefs.kevApiKey,
+      model: prefs.kevModel,
     });
     if (res.ok) {
       setKevStatus({ state: 'ok', msg: `Connected · ${res.model}` });
@@ -62,6 +64,8 @@ export function SettingsModal({
       setKevStatus({ state: 'err', msg: res.error ?? 'Connection failed' });
     }
   };
+
+  const hasKevConfig = Boolean(prefs.kevApiKey.trim() || prefs.kevEndpoint.trim());
 
   return (
     <dialog
@@ -121,6 +125,22 @@ export function SettingsModal({
               onClick={() => toggle('answerCorrections')}
             >
               {prefs.answerCorrections ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          <div className="kr-toggle-row">
+            <div>
+              <div style={{ fontSize: 19 }}>Live Encyclopedia Match</div>
+              <div style={{ fontSize: 14, color: 'var(--color-drift)' }}>
+                Verifies rare valid answers beyond the local bank via Wikidata &amp; Wikipedia (free, no setup)
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`kr-toggle-btn${prefs.liveEncyclopedia ? ' on' : ''}`}
+              onClick={() => toggle('liveEncyclopedia')}
+            >
+              {prefs.liveEncyclopedia ? 'ON' : 'OFF'}
             </button>
           </div>
 
@@ -192,18 +212,18 @@ export function SettingsModal({
         {/* 100% Optional Advanced Drawer (Collapsed by Default) */}
         <details className="kr-advanced-drawer">
           <summary className="kr-advanced-summary">
-            <span>ADVANCED (OPTIONAL)</span>
-            <span style={{ fontSize: 12, color: prefs.kevEnabled ? 'var(--color-lumen-cyan)' : 'var(--color-drift)' }}>
-              {prefs.kevEnabled && prefs.kevEndpoint.trim() ? 'KEV ON' : 'BUILT-IN ONLY'}
+            <span>AI JUDGE / KEV API KEY (OPTIONAL)</span>
+            <span style={{ fontSize: 12, color: prefs.kevEnabled && hasKevConfig ? 'var(--color-lumen-cyan)' : 'var(--color-drift)' }}>
+              {prefs.kevEnabled && hasKevConfig ? 'KEV AI ON' : 'BUILT-IN ONLY'}
             </span>
           </summary>
 
           <div className="kr-advanced-body">
             <div className="kr-toggle-row" style={{ paddingTop: 4 }}>
               <div>
-                <div style={{ fontSize: 17 }}>Kev Decision Model (Optional)</div>
+                <div style={{ fontSize: 17 }}>AI Judge / Kev (OpenRouter Ready)</div>
                 <div style={{ fontSize: 13, color: 'var(--color-drift)', lineHeight: 1.3 }}>
-                  Built-in local autocorrect works automatically for everyone. Optionally connect a{' '}
+                  Paste an OpenRouter, OpenAI, or Gemini API key — no endpoint URL needed — to verify nearly any valid trivia answer beyond the local dictionary. Optional custom{' '}
                   <a
                     href="https://github.com/jaredpalmer/kev"
                     target="_blank"
@@ -212,7 +232,7 @@ export function SettingsModal({
                   >
                     Kev
                   </a>{' '}
-                  <code>/v1/systemone</code> server for AI judging of off-chart answers.
+                  URL is also supported below.
                 </div>
               </div>
               <button
@@ -224,75 +244,119 @@ export function SettingsModal({
               </button>
             </div>
 
-            {prefs.kevEnabled && (
-              <div className="kr-kev-box">
-                <label className="kr-kev-label">
-                  <span>ENDPOINT URL</span>
-                  <input
-                    type="url"
-                    className="kr-kev-input"
-                    placeholder="http://127.0.0.1:8009"
-                    value={prefs.kevEndpoint}
-                    onChange={(e) => {
-                      setKevStatus({ state: 'idle' });
-                      onChange({ ...prefs, kevEndpoint: e.target.value });
-                    }}
-                  />
-                </label>
+            <div className="kr-kev-box">
+              <label className="kr-kev-label">
+                <span>API KEY (OPENROUTER / OPENAI / GEMINI)</span>
+                <input
+                  type="password"
+                  className="kr-kev-input"
+                  placeholder="sk-or-v1-... paste key — works automatically with OpenRouter"
+                  value={prefs.kevApiKey}
+                  onChange={(e) => {
+                    const nextKey = e.target.value;
+                    setKevStatus({ state: 'idle' });
+                    onChange({
+                      ...prefs,
+                      kevApiKey: nextKey,
+                      kevEnabled: nextKey.trim() ? true : prefs.kevEnabled,
+                    });
+                  }}
+                />
+              </label>
 
-                <label className="kr-kev-label">
-                  <span>BEARER KEY (OPTIONAL)</span>
-                  <input
-                    type="password"
-                    className="kr-kev-input"
-                    placeholder="Leave blank for local server"
-                    value={prefs.kevApiKey}
-                    onChange={(e) => {
-                      setKevStatus({ state: 'idle' });
-                      onChange({ ...prefs, kevApiKey: e.target.value });
-                    }}
-                  />
-                </label>
+              <label className="kr-kev-label">
+                <span>MODEL (OPTIONAL · AUTO BY KEY)</span>
+                <input
+                  type="text"
+                  className="kr-kev-input"
+                  placeholder="openai/gpt-4o-mini (default)"
+                  value={prefs.kevModel}
+                  onChange={(e) => {
+                    setKevStatus({ state: 'idle' });
+                    onChange({ ...prefs, kevModel: e.target.value });
+                  }}
+                />
+              </label>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {[
+                  ['openai/gpt-4o-mini', 'gpt-4o-mini'],
+                  ['google/gemini-2.0-flash-001', 'gemini-2.0-flash'],
+                  ['meta-llama/llama-3.3-70b-instruct', 'llama-3.3-70b'],
+                ].map(([modelId, label]) => (
+                  <button
+                    key={modelId}
+                    type="button"
+                    className={`ds-mode-pill${prefs.kevModel === modelId ? ' active' : ''}`}
+                    style={{ fontSize: 12, padding: '3px 8px' }}
+                    onClick={() => {
+                      setKevStatus({ state: 'idle' });
+                      onChange({ ...prefs, kevModel: modelId, kevEnabled: true });
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="kr-kev-label">
+                <span>CUSTOM ENDPOINT URL (OPTIONAL)</span>
+                <input
+                  type="url"
+                  className="kr-kev-input"
+                  placeholder="Leave blank for OpenRouter (automatic)"
+                  value={prefs.kevEndpoint}
+                  onChange={(e) => {
+                    setKevStatus({ state: 'idle' });
+                    onChange({ ...prefs, kevEndpoint: e.target.value });
+                  }}
+                />
+              </label>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="kr-toggle-btn"
+                  disabled={!hasKevConfig || kevStatus.state === 'testing'}
+                  onClick={() => void handleTestKev()}
+                >
+                  {kevStatus.state === 'testing' ? 'TESTING…' : 'TEST KEY'}
+                </button>
+                {hasKevConfig && (
                   <button
                     type="button"
                     className="kr-toggle-btn"
-                    disabled={!prefs.kevEndpoint.trim() || kevStatus.state === 'testing'}
-                    onClick={() => void handleTestKev()}
+                    onClick={() => {
+                      setKevStatus({ state: 'idle' });
+                      onChange({
+                        ...prefs,
+                        kevEnabled: false,
+                        kevEndpoint: '',
+                        kevApiKey: '',
+                        kevModel: '',
+                      });
+                    }}
                   >
-                    {kevStatus.state === 'testing' ? 'TESTING…' : 'TEST KEV'}
+                    CLEAR
                   </button>
-                  {prefs.kevEndpoint.trim() && (
-                    <button
-                      type="button"
-                      className="kr-toggle-btn"
-                      onClick={() => {
-                        setKevStatus({ state: 'idle' });
-                        onChange({ ...prefs, kevEnabled: false, kevEndpoint: '', kevApiKey: '' });
-                      }}
-                    >
-                      CLEAR
-                    </button>
-                  )}
-                  {kevStatus.msg && (
-                    <span
-                      style={{
-                        fontSize: 14,
-                        color:
-                          kevStatus.state === 'ok'
-                            ? 'var(--color-lumen-cyan)'
-                            : kevStatus.state === 'err'
-                              ? 'var(--tier-tooclever)'
-                              : 'var(--color-drift)',
-                      }}
-                    >
-                      {kevStatus.msg}
-                    </span>
-                  )}
-                </div>
+                )}
+                {kevStatus.msg && (
+                  <span
+                    style={{
+                      fontSize: 14,
+                      color:
+                        kevStatus.state === 'ok'
+                          ? 'var(--color-lumen-cyan)'
+                          : kevStatus.state === 'err'
+                            ? 'var(--tier-tooclever)'
+                            : 'var(--color-drift)',
+                    }}
+                  >
+                    {kevStatus.msg}
+                  </span>
+                )}
               </div>
-            )}
+            </div>
           </div>
         </details>
 

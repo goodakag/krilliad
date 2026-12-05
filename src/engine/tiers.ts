@@ -1,11 +1,40 @@
-import type { GameMode, MascotCharacter, MascotId, TierId } from './types';
+import type { GameMode, GamePolarity, MascotCharacter, MascotId, TierId } from './types';
 
 export const ROUNDS_PER_DIVE = 7;
 export const MAX_DIVE_SCORE = 700;
 export const ANSWER_MS = 25000;
 export const PREVIEW_MS = 3000;
+export const BLITZ_ANSWER_MS = 10000;
+export const BLITZ_PREVIEW_MS = 1800;
 export const METERS_PER_POINT = 10;
 export const MAX_ANSWER_LENGTH = 256;
+
+export const DAILLIRK_TIER_SCORES: Record<TierId, number> = {
+  plankton: 100,
+  tooclever: 85,
+  schooler: 65,
+  rare: 45,
+  deepcut: 25,
+  krillion: 10,
+};
+
+export const DAILLIRK_TIER_HEIGHT: Record<TierId, number> = {
+  plankton: 0.97,
+  tooclever: 0.82,
+  schooler: 0.6,
+  rare: 0.36,
+  deepcut: 0.18,
+  krillion: 0.08,
+};
+
+export const DAILLIRK_TIER_BLURBS: Record<TierId, string> = {
+  plankton: 'Peak basic!! The whole school thought of it — max altitude!',
+  tooclever: 'Prime hive-mind pick — gloriously mainstream.',
+  schooler: 'Comfortably common. Solid crowd pleaser.',
+  rare: 'Uh oh — getting way too niche for Daillirk.',
+  deepcut: 'Way too obscure — nobody else said that!',
+  krillion: 'Too rare!! You barely left the surface in Daillirk!',
+};
 
 export interface TierDefinition {
   id: TierId;
@@ -91,6 +120,27 @@ export const TIERS_ASCENDING: TierDefinition[] = [...TIER_IDS]
   .map((id) => TIERS[id])
   .sort((a, b) => a.score - b.score);
 
+export const TIERS_DAILLIRK_ASCENDING: TierDefinition[] = [...TIER_IDS]
+  .map((id) => ({
+    ...TIERS[id],
+    score: DAILLIRK_TIER_SCORES[id],
+    blurb: DAILLIRK_TIER_BLURBS[id],
+    depth: 1 - TIERS[id].depth * 0.9,
+  }))
+  .sort((a, b) => a.score - b.score);
+
+export const TIERS_DAILLIRK_BY_HEIGHT: TierDefinition[] = [...TIERS_DAILLIRK_ASCENDING].sort(
+  (a, b) => b.score - a.score,
+);
+
+export function getTierScore(tier: TierId, polarity: GamePolarity = 'krilliad'): number {
+  return polarity === 'daillirk' ? DAILLIRK_TIER_SCORES[tier] : TIERS[tier].score;
+}
+
+export function getTierBlurb(tier: TierId, polarity: GamePolarity = 'krilliad'): string {
+  return polarity === 'daillirk' ? DAILLIRK_TIER_BLURBS[tier] : TIERS[tier].blurb;
+}
+
 export const MISS_EMOJI = '⬛';
 
 export interface ScoreBand {
@@ -146,6 +196,52 @@ export function marathonBandFor(score: number, rounds: number): ScoreBand {
   return bandFor(projected7);
 }
 
+export const DAILLIRK_SCORE_BANDS: ScoreBand[] = [
+  {
+    min: 0,
+    tier: 'krillion',
+    range: '0–150',
+    verdict: 'Too clever by half. Stranded right above the waves.',
+  },
+  {
+    min: 151,
+    tier: 'deepcut',
+    range: '151–300',
+    verdict: 'Accidental quirk. Drifting lazily past the seagulls.',
+  },
+  {
+    min: 301,
+    tier: 'schooler',
+    range: '301–449',
+    verdict: 'Mainstream darling. Riding the cumulus jetstream.',
+  },
+  {
+    min: 450,
+    tier: 'tooclever',
+    range: '450–599',
+    verdict: 'Supreme crowd mind. Soaring high in the stratosphere!',
+  },
+  {
+    min: 600,
+    tier: 'plankton',
+    range: '600+',
+    verdict: 'Certified Peak Basic!! Orbiting at the Karman Line!',
+  },
+];
+
+export function daillirkBandFor(score: number): ScoreBand {
+  for (let i = DAILLIRK_SCORE_BANDS.length - 1; i >= 0; i--) {
+    if (score >= DAILLIRK_SCORE_BANDS[i].min) return DAILLIRK_SCORE_BANDS[i];
+  }
+  return DAILLIRK_SCORE_BANDS[0];
+}
+
+export function daillirkMarathonBandFor(score: number, rounds: number): ScoreBand {
+  if (rounds <= 0) return DAILLIRK_SCORE_BANDS[0];
+  const projected7 = Math.round((score / rounds) * ROUNDS_PER_DIVE);
+  return daillirkBandFor(projected7);
+}
+
 export function pointsToDepth(points: number): number {
   return points * METERS_PER_POINT;
 }
@@ -157,28 +253,37 @@ export function buildShareText(
   depth: number,
   tiers: Array<TierId | null>,
   includeUrl: boolean,
+  polarity: GamePolarity = 'krilliad',
 ): string {
   const emojis = tiers
     .map((t) => (t ? TIERS[t].emoji : MISS_EMOJI))
     .join('');
 
+  const isDaillirk = polarity === 'daillirk';
+  const title = isDaillirk ? 'Daillirk' : 'Krilliad';
+  const icon = isDaillirk ? '🫧' : '🦐';
+  const altPrefix = isDaillirk ? '+' : '-';
+
   let header = '';
   if (mode === 'daily') {
-    header = `Krilliad Daily #${gameNumber} 🦐`;
+    header = `${title} Daily #${gameNumber} ${icon}`;
+  } else if (mode === 'blitz') {
+    header = `${title} Blitz ⚡ ${icon}`;
   } else if (mode === 'marathon') {
-    header = `Krilliad Infinite Abyss ∞ 🦐`;
+    header = isDaillirk ? `Daillirk Infinite Skyline ∞ ${icon}` : `Krilliad Infinite Abyss ∞ ${icon}`;
   } else {
-    header = `Krilliad ∞ #${gameNumber} 🦐`;
+    header = `${title} ∞ #${gameNumber} ${icon}`;
   }
 
   const statLine =
     mode === 'marathon'
-      ? `${score.toLocaleString('en-US')} pts · -${depth.toLocaleString('en-US')}m (${tiers.length} rounds)`
-      : `${score}/${MAX_DIVE_SCORE} (-${depth.toLocaleString('en-US')}m)`;
+      ? `${score.toLocaleString('en-US')} pts · ${altPrefix}${depth.toLocaleString('en-US')}m (${tiers.length} rounds)`
+      : `${score}/${MAX_DIVE_SCORE} (${altPrefix}${depth.toLocaleString('en-US')}m)`;
 
   const base = `${header}\n${statLine}\n\n${emojis}`;
   if (!includeUrl || typeof window === 'undefined') return base;
-  return `${base}\n\n${window.location.origin}${window.location.pathname}`;
+  const suffix = isDaillirk ? '?game=daillirk' : '';
+  return `${base}\n\n${window.location.origin}${window.location.pathname}${suffix}`;
 }
 
 export const MASCOT_CHARACTERS: MascotCharacter[] = [

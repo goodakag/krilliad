@@ -5,12 +5,13 @@ import {
   type CanonicalCategory,
 } from '../data/categoryOrganizer';
 import { addDays, dailyDiveNumber, getCategoryCounts, todayDateString } from '../data/promptDeck';
-import type { CompletedDive, GameMode } from '../engine/types';
+import type { CompletedDive, GameMode, GamePolarity } from '../engine/types';
 
 export type DiveLogTab = 'endless' | 'categories' | 'daily';
 
 interface DiveLogModalProps {
   open: boolean;
+  polarity?: GamePolarity;
   initialTab?: DiveLogTab;
   currentMode: GameMode;
   currentEndlessNumber: number;
@@ -27,6 +28,7 @@ interface DiveLogModalProps {
 
 export function DiveLogModal({
   open,
+  polarity = 'krilliad',
   initialTab = 'endless',
   currentMode,
   currentEndlessNumber,
@@ -44,6 +46,7 @@ export function DiveLogModal({
   const [tab, setTab] = useState<DiveLogTab>(initialTab);
   const [pageCount, setPageCount] = useState(42);
   const catCounts = useMemo(() => getCategoryCounts(), []);
+  const isDaillirk = polarity === 'daillirk';
 
   useEffect(() => {
     const dlg = ref.current;
@@ -68,7 +71,8 @@ export function DiveLogModal({
   return (
     <dialog
       ref={ref}
-      className="kr-dialog"
+      className={`kr-dialog${isDaillirk ? ' daillirk' : ''}`}
+      data-polarity={polarity}
       aria-labelledby="kr-divelog-title"
       onClose={onClose}
       onClick={(e) => {
@@ -78,10 +82,12 @@ export function DiveLogModal({
       <div className="kr-dialog-panel">
         <div className="kr-dialog-head">
           <div>
-            <p className="kr-dialog-eyebrow">DIVE LOG</p>
+            <p className="kr-dialog-eyebrow">{isDaillirk ? 'ASCENT LOG' : 'DIVE LOG'}</p>
             <h2 id="kr-divelog-title" className="kr-dialog-title">
               {tab === 'endless'
-                ? 'THE ENDLESS DIVE'
+                ? isDaillirk
+                  ? 'THE ENDLESS ASCENT'
+                  : 'THE ENDLESS DIVE'
                 : tab === 'categories'
                   ? 'BROWSE CATEGORIES'
                   : 'DAILY ARCHIVE'}
@@ -177,14 +183,18 @@ export function DiveLogModal({
               style={{ width: '100%' }}
               onClick={() => setPageCount((c) => c + 35)}
             >
-              LOAD MORE DIVES (+35)
+              {isDaillirk ? 'LOAD MORE ASCENTS (+35)' : 'LOAD MORE DIVES (+35)'}
             </button>
           </>
         ) : tab === 'categories' ? (
           <>
             <p className="fathom" style={{ margin: 0 }}>
               <span>12 curated topics</span>
-              <span className="fathom-depth">tap any category to dive immediately</span>
+              <span className="fathom-depth">
+                {isDaillirk
+                  ? 'tap any category to rise immediately'
+                  : 'tap any category to dive immediately'}
+              </span>
             </p>
             <div className="kr-cat-grid">
               {CANONICAL_CATEGORIES.map((catId) => {

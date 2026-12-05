@@ -1,5 +1,6 @@
 import { getDescentAudio } from './audio';
 import {
+  drawDaillirkSkyWorld,
   drawParallaxRidges,
   drawPixelSkyAndBoat,
   getCachedImage,
@@ -12,9 +13,10 @@ import {
   ROUNDS_PER_DIVE,
   TIERS,
   TIERS_ASCENDING,
+  TIERS_DAILLIRK_ASCENDING,
   getMascotCharacter,
 } from './tiers';
-import type { GameMode, MascotId, PlungePayload, TierId } from './types';
+import type { GameMode, GamePolarity, MascotId, PlungePayload, TierId } from './types';
 
 const TIER_HEX: Record<TierId, string> = {
   plankton: '#8fa3c4',
@@ -25,14 +27,35 @@ const TIER_HEX: Record<TierId, string> = {
   krillion: '#ffd166',
 };
 
-const DEPTH_STOPS: Array<[number, string]> = [
-  [0, '#1d5580'],
-  [150, '#123a5e'],
-  [350, '#0b1526'],
-  [800, '#081020'],
-  [1400, '#050a14'],
-  [2600, '#03070f'],
-  [5200, '#02050b'],
+const DAILLIRK_FX_MAP: Record<TierId, TierId> = {
+  plankton: 'krillion',
+  tooclever: 'deepcut',
+  schooler: 'rare',
+  rare: 'schooler',
+  deepcut: 'tooclever',
+  krillion: 'plankton',
+};
+
+type RgbStop = readonly [number, number, number, number];
+
+const DEPTH_STOPS_RGB: readonly RgbStop[] = [
+  [0, 29, 85, 128],     // #1d5580
+  [150, 18, 58, 94],    // #123a5e
+  [350, 11, 21, 38],    // #0b1526
+  [800, 8, 16, 32],     // #081020
+  [1400, 5, 10, 20],    // #050a14
+  [2600, 3, 7, 15],     // #03070f
+  [5200, 2, 5, 11],     // #02050b
+];
+
+const DAILLIRK_SKY_STOPS_RGB: readonly RgbStop[] = [
+  [0, 123, 198, 230],   // #7bc6e6 surface sky
+  [380, 91, 143, 217],  // #5b8fd9 clear blue sky
+  [1100, 83, 70, 150],  // #534696 sunset twilight violet
+  [2200, 41, 29, 92],   // #291d5c stratosphere indigo
+  [3800, 18, 13, 54],   // #120d36 mesosphere deep violet
+  [5600, 7, 6, 28],     // #07061c karman midnight
+  [7000, 3, 3, 13],     // #03030d deep orbit
 ];
 
 type AmbSide = 'L' | 'R';
@@ -70,13 +93,32 @@ const MARATHON_MILESTONES: Array<[number, string, boolean]> = [
   [24000, 'THE LITHOSPHERE TRENCH', true],
 ];
 
-function hexToRgb(hex: string): [number, number, number] {
-  return [
-    parseInt(hex.slice(1, 3), 16),
-    parseInt(hex.slice(3, 5), 16),
-    parseInt(hex.slice(5, 7), 16),
-  ];
-}
+const BASE_SKY_AMBIENT: Array<[number, string, AmbSide, boolean?]> = [
+  [60, 'sea spray falls away below', 'L'],
+  [200, 'seagulls ride the updrafts', 'R'],
+  [380, 'gliding past cumulus clouds', 'L'],
+  [720, 'hot-air balloon altitude', 'R'],
+  [1040, 'THE CLOUD CEILING', 'L', true],
+  [1450, 'thunderhead anvil tops', 'R'],
+  [1850, 'commercial jets skim beneath you', 'L'],
+  [2350, 'cobalt turns to sunset violet', 'R'],
+  [3000, 'THE STRATOSPHERE', 'L', true],
+  [3800, 'weather balloons pop near here', 'R'],
+  [4600, 'noctilucent clouds & meteors', 'L'],
+  [5200, 'aurora borealis curtains shimmer', 'R'],
+  [6000, 'THE KARMAN LINE', 'L', true],
+  [6500, 'gravity begins to whisper', 'R'],
+  [7000, 'low earth orbit — peak basic perfection!', 'L', true],
+];
+
+const DAILLIRK_MARATHON_MILESTONES: Array<[number, string, boolean]> = [
+  [8500, 'beyond weather satellites', false],
+  [11000, 'THERMOSPHERE DRIFT — 11,000m', true],
+  [14000, 'geostationary arc ahead', false],
+  [17500, 'SOLAR WIND RIBBONS', true],
+  [22000, 'deep exosphere shimmer', false],
+  [26000, 'THE LUNAR CORRIDOR', true],
+];
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -98,21 +140,62 @@ function easeInOutSine(t: number): number {
   return -(Math.cos(Math.PI * t) - 1) / 2;
 }
 
-function depthColor(depth: number): string {
-  if (depth <= DEPTH_STOPS[0][0]) return DEPTH_STOPS[0][1];
-  for (let i = 0; i < DEPTH_STOPS.length - 1; i++) {
-    const [d0, c0] = DEPTH_STOPS[i];
-    const [d1, c1] = DEPTH_STOPS[i + 1];
-    if (depth <= d1) {
-      const t = (depth - d0) / (d1 - d0);
-      const rgb0 = hexToRgb(c0);
-      const rgb1 = hexToRgb(c1);
-      return `rgb(${Math.round(lerp(rgb0[0], rgb1[0], t))},${Math.round(
-        lerp(rgb0[1], rgb1[1], t),
-      )},${Math.round(lerp(rgb0[2], rgb1[2], t))})`;
+function stopColor(depth: number, stops: readonly RgbStop[]): string {
+  const first = stops[0];
+  if (depth <= first[0]) return `rgb(${first[1]},${first[2]},${first[3]})`;
+  for (let i = 0; i < stops.length - 1; i++) {
+    const s0 = stops[i];
+    const s1 = stops[i + 1];
+    if (depth <= s1[0]) {
+      const t = (depth - s0[0]) / (s1[0] - s0[0]);
+      return `rgb(${Math.round(s0[1] + (s1[1] - s0[1]) * t)},${Math.round(
+        s0[2] + (s1[2] - s0[2]) * t,
+      )},${Math.round(s0[3] + (s1[3] - s0[3]) * t)})`;
     }
   }
-  return DEPTH_STOPS[DEPTH_STOPS.length - 1][1];
+  const last = stops[stops.length - 1];
+  return `rgb(${last[1]},${last[2]},${last[3]})`;
+}
+
+let cachedCyanGlowStamp: HTMLCanvasElement | null = null;
+let cachedRoseGlowStamp: HTMLCanvasElement | null = null;
+let cachedInkStamp: HTMLCanvasElement | null = null;
+
+function getGlowStamp(isDaillirk: boolean): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (isDaillirk && cachedRoseGlowStamp) return cachedRoseGlowStamp;
+  if (!isDaillirk && cachedCyanGlowStamp) return cachedCyanGlowStamp;
+  const c = document.createElement('canvas');
+  c.width = 160;
+  c.height = 160;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(80, 80, 6, 80, 80, 80);
+    g.addColorStop(0, isDaillirk ? 'rgba(255,209,102,.18)' : 'rgba(77,227,255,.14)');
+    g.addColorStop(1, isDaillirk ? 'rgba(255,93,143,0)' : 'rgba(77,227,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 160, 160);
+  }
+  if (isDaillirk) cachedRoseGlowStamp = c;
+  else cachedCyanGlowStamp = c;
+  return c;
+}
+
+function getInkStamp(): HTMLCanvasElement | null {
+  if (cachedInkStamp || typeof document === 'undefined') return cachedInkStamp;
+  const c = document.createElement('canvas');
+  c.width = 96;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(48, 48, 0, 48, 48, 48);
+    g.addColorStop(0, 'rgba(60,4,14,.95)');
+    g.addColorStop(1, 'rgba(20,0,6,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 96, 96);
+  }
+  cachedInkStamp = c;
+  return c;
 }
 
 function drawFishSilhouette(
@@ -134,6 +217,7 @@ function drawFishSilhouette(
 export interface DescentEngineOpts {
   tagline?: string;
   subline?: string;
+  polarity?: GamePolarity;
   mascotId?: MascotId;
   lowPower?: boolean;
   reducedMotion?: boolean;
@@ -142,7 +226,12 @@ export interface DescentEngineOpts {
 }
 
 export interface DescentEngineHandle {
-  intro: (opts?: { tagline?: string; subline?: string; mode?: GameMode }) => void;
+  intro: (opts?: {
+    tagline?: string;
+    subline?: string;
+    mode?: GameMode;
+    polarity?: GamePolarity;
+  }) => void;
   descendToRound: (
     roundIndex: number,
     promptText: string,
@@ -150,6 +239,7 @@ export interface DescentEngineHandle {
     durationMs?: number,
     mode?: GameMode,
     category?: string,
+    polarity?: GamePolarity,
   ) => void;
   plunge: (payload: PlungePayload, onDone?: () => void) => void;
   finale: () => void;
@@ -158,8 +248,9 @@ export interface DescentEngineHandle {
   submitFx: (rect: DOMRect) => void;
   rejectFx: () => void;
   setMascot: (id: MascotId, gold?: boolean) => void;
+  setPolarity: (polarity: GamePolarity) => void;
   setPreferences: (opts: { lowPower?: boolean; reducedMotion?: boolean; muted?: boolean }) => void;
-  setModeHud: (mode: GameMode, roundIndex: number, streak?: number) => void;
+  setModeHud: (mode: GameMode, roundIndex: number, streak?: number, polarity?: GamePolarity) => void;
   destroy: () => void;
 }
 
@@ -242,6 +333,7 @@ export function createDescentEngine(
   const audio = getDescentAudio();
   const releaseAudio = audio.acquire();
 
+  let polarity: GamePolarity = initOpts.polarity ?? 'krilliad';
   let mascotId: MascotId = initOpts.mascotId ?? 'krill';
   let mascotChar = getMascotCharacter(mascotId);
   let isGoldMascot = false;
@@ -257,7 +349,7 @@ export function createDescentEngine(
 
   // Build exact DOM layer stack inside container
   container.innerHTML = `
-    <div class="ds-stage">
+    <div class="ds-stage" data-polarity="${polarity}">
       <canvas class="ds-sea"></canvas>
       <div class="ds-world">
         <div class="ds-surface">
@@ -272,7 +364,7 @@ export function createDescentEngine(
       <div class="ds-edge"></div>
       <div class="ds-flash"></div>
       <div class="ds-hud">
-        <div class="ds-pod ds-px"><div class="label">DEPTH</div><div class="ds-depth-num">0m</div></div>
+        <div class="ds-pod ds-px"><div class="label">${polarity === 'daillirk' ? 'ALTITUDE' : 'DEPTH'}</div><div class="ds-depth-num">0m</div></div>
         <div class="ds-hud-mid"><div class="ds-dots"></div><div class="ds-prompt-count">SURFACE</div></div>
         <div class="ds-pod ds-px ds-score-pod"><div class="label">SCORE</div><div class="ds-score-num">0</div></div>
       </div>
@@ -299,6 +391,7 @@ export function createDescentEngine(
   const vignetteEl = container.querySelector('.ds-vignette') as HTMLDivElement;
   const edgeEl = container.querySelector('.ds-edge') as HTMLDivElement;
   const flashEl = container.querySelector('.ds-flash') as HTMLDivElement;
+  const depthLabelEl = container.querySelector('.ds-pod .label') as HTMLDivElement;
   const depthNumEl = container.querySelector('.ds-depth-num') as HTMLDivElement;
   const dotsEl = container.querySelector('.ds-dots') as HTMLDivElement;
   const promptCountEl = container.querySelector('.ds-prompt-count') as HTMLDivElement;
@@ -312,18 +405,27 @@ export function createDescentEngine(
   const seaCtx = seaCanvas.getContext('2d')!;
   const foreCtx = foreCanvas.getContext('2d')!;
 
-  // Set title letters ("KRILLIAD") with wave animation
-  const TITLE_WORD = 'KRILLIAD';
-  titleEl.innerHTML = '';
-  for (let i = 0; i < TITLE_WORD.length; i++) {
-    const sp = document.createElement('span');
-    sp.textContent = TITLE_WORD[i];
-    sp.style.animationDelay = `${(i * 0.18).toFixed(2)}s`;
-    titleEl.appendChild(sp);
-  }
-  taglineEl.textContent = initOpts.tagline ?? 'THE ENDLESS DIVE';
+  const dir = () => (polarity === 'daillirk' ? -1 : 1);
+  const worldY = (d: number) => dir() * 2 * d;
+
+  const rebuildTitle = () => {
+    const word = polarity === 'daillirk' ? 'DAILLIRK' : 'KRILLIAD';
+    titleEl.innerHTML = '';
+    for (let i = 0; i < word.length; i++) {
+      const sp = document.createElement('span');
+      sp.textContent = word[i];
+      sp.style.animationDelay = `${(i * 0.18).toFixed(2)}s`;
+      titleEl.appendChild(sp);
+    }
+  };
+  rebuildTitle();
+  taglineEl.textContent =
+    initOpts.tagline ?? (polarity === 'daillirk' ? 'THE ENDLESS ASCENT' : 'THE ENDLESS DIVE');
   sublineEl.textContent =
-    initOpts.subline ?? '7 prompts · 25 seconds each · rarer answers sink deeper';
+    initOpts.subline ??
+    (polarity === 'daillirk'
+      ? '7 prompts · 25 seconds each · basic answers float higher'
+      : '7 prompts · 25 seconds each · rarer answers sink deeper');
 
   // HUD dots (7 default)
   const renderDots = (count: number) => {
@@ -356,6 +458,10 @@ export function createDescentEngine(
   };
   muteBtn.addEventListener('click', onMuteClick);
 
+  let cachedMascotHalfW = 32;
+  let cachedContainerRect: DOMRect | null = null;
+  let waveHeights = new Float32Array(256);
+
   // Mascot styling & sprite helper
   const applyMascotVisuals = () => {
     mascotChar = getMascotCharacter(mascotId);
@@ -366,6 +472,7 @@ export function createDescentEngine(
     mascotImg.alt = mascotChar.alt;
     blubEl.textContent = mascotChar.blub;
     mascotEl.classList.toggle('gold', isGoldMascot);
+    cachedMascotHalfW = (mascotEl.offsetWidth || 64) / 2;
   };
   applyMascotVisuals();
 
@@ -374,7 +481,7 @@ export function createDescentEngine(
   const krillGoldImg = getCachedImage(getMascotSprite('krill', true));
   const schoolerFishImg = getCachedImage(getTierSprite('schooler'));
 
-  // Ambient depth labels + dynamic marathon extension
+  // Ambient depth / sky labels + dynamic marathon extension
   let maxSpawnedAmbientDepth = 7000;
   const addAmbientMarker = (depth: number, label: string, side: AmbSide, major = false) => {
     const div = document.createElement('div');
@@ -383,23 +490,31 @@ export function createDescentEngine(
       side === 'L'
         ? `<span class="dash">──</span> ${label}`
         : `${label} <span class="dash">──</span>`;
-    div.style.top = `${2 * depth - 9}px`;
+    div.style.top = `${worldY(depth) - 9}px`;
     worldEl.appendChild(div);
   };
 
-  for (const [d, text, side, major] of BASE_AMBIENT) {
-    addAmbientMarker(d, text, side, major);
-  }
+  const rebuildAmbientMarkers = () => {
+    worldEl.querySelectorAll('.ds-amb').forEach((el) => el.remove());
+    maxSpawnedAmbientDepth = 7000;
+    const baseList = polarity === 'daillirk' ? BASE_SKY_AMBIENT : BASE_AMBIENT;
+    for (const [d, text, side, major] of baseList) {
+      addAmbientMarker(d, text, side, major);
+    }
+  };
+  rebuildAmbientMarkers();
 
   const ensureWorldDepth = (targetDepth: number) => {
     const requiredHeight = Math.max(14800, Math.round((targetDepth + 2000) * 2));
-    if (parseFloat(worldEl.style.height || '14800') < requiredHeight) {
+    if (polarity === 'krilliad' && parseFloat(worldEl.style.height || '14800') < requiredHeight) {
       worldEl.style.height = `${requiredHeight}px`;
     }
+    const milestones =
+      polarity === 'daillirk' ? DAILLIRK_MARATHON_MILESTONES : MARATHON_MILESTONES;
     while (maxSpawnedAmbientDepth < targetDepth + 1500) {
       const nextBase = maxSpawnedAmbientDepth;
       let spawnedAny = false;
-      for (const [md, mLabel, mMajor] of MARATHON_MILESTONES) {
+      for (const [md, mLabel, mMajor] of milestones) {
         if (md > nextBase && md <= targetDepth + 2500) {
           addAmbientMarker(md, mLabel, md % 2 === 0 ? 'R' : 'L', mMajor);
           maxSpawnedAmbientDepth = Math.max(maxSpawnedAmbientDepth, md);
@@ -407,11 +522,16 @@ export function createDescentEngine(
         }
       }
       if (!spawnedAny) {
-        const nextD = Math.max(25000, Math.floor(maxSpawnedAmbientDepth / 2500) * 2500 + 2500);
+        const nextD = Math.max(26000, Math.floor(maxSpawnedAmbientDepth / 2500) * 2500 + 2500);
         const isMajor = nextD % 5000 === 0;
-        const label = isMajor
-          ? `ABYSSAL SECTOR ${(nextD / 1000).toFixed(0)}KM`
-          : `uncharted rift — ${nextD.toLocaleString('en-US')}m`;
+        const label =
+          polarity === 'daillirk'
+            ? isMajor
+              ? `EXOSPHERE LAYER ${(nextD / 1000).toFixed(0)}KM`
+              : `deep orbital drift — +${nextD.toLocaleString('en-US')}m`
+            : isMajor
+              ? `ABYSSAL SECTOR ${(nextD / 1000).toFixed(0)}KM`
+              : `uncharted rift — ${nextD.toLocaleString('en-US')}m`;
         addAmbientMarker(nextD, label, nextD % 5000 === 0 ? 'R' : 'L', isMajor);
         maxSpawnedAmbientDepth = nextD;
       }
@@ -419,13 +539,17 @@ export function createDescentEngine(
   };
 
   // Camera & state variables
+  const restCamDepth = () => (polarity === 'daillirk' ? 45 : -45);
   let phase: 'intro' | 'descend' | 'round' | 'plunge' | 'landed' | 'finale' = 'intro';
-  let targetCamDepth = -45;
-  let camDepth = -45;
-  let bobCamDepth = -45;
-  let prevBobCamDepth = -45;
+  let targetCamDepth = restCamDepth();
+  let camDepth = restCamDepth();
+  let bobCamDepth = restCamDepth();
+  let prevBobCamDepth = restCamDepth();
   let playerDepth = 0;
   let displayDepth = 0;
+  let lastDisplayDepthInt = -1;
+  let lastDepthLabel = '';
+  let lastVignetteKey = -1;
   let roundCount = 0;
   let plungeDepth = 0;
   let chipOffsetX = 0;
@@ -454,37 +578,62 @@ export function createDescentEngine(
   const sparks: Spark[] = [];
   const inkPuffs: InkPuff[] = [];
 
-  // Marine snow particles
+  // Marine snow particles (4 quantized alpha buckets for batched fills)
   const seaSnow: SnowFlake[] = [];
   const foreSnow: SnowFlake[] = [];
+  const SNOW_BUCKETS_SEA: SnowFlake[][] = [[], [], [], []];
+  const SNOW_BUCKETS_FORE: SnowFlake[][] = [[], [], [], []];
+  const SNOW_FILLS_SEA = [
+    'rgba(200,220,255,0.16)',
+    'rgba(200,220,255,0.24)',
+    'rgba(200,220,255,0.34)',
+    'rgba(200,220,255,0.44)',
+  ];
+  const SNOW_FILLS_FORE = [
+    'rgba(220,235,255,0.2)',
+    'rgba(220,235,255,0.3)',
+    'rgba(220,235,255,0.42)',
+    'rgba(220,235,255,0.54)',
+  ];
+
   const initSnow = () => {
     seaSnow.length = 0;
     foreSnow.length = 0;
+    for (let b = 0; b < 4; b++) {
+      SNOW_BUCKETS_SEA[b].length = 0;
+      SNOW_BUCKETS_FORE[b].length = 0;
+    }
     const seaCount = lowPower ? 36 : 78;
     const foreCount = lowPower ? 18 : 40;
     for (let i = 0; i < seaCount; i++) {
-      seaSnow.push({
+      const a = rand(0.14, 0.45);
+      const fl: SnowFlake = {
         x: Math.random() * width,
         y: Math.random() * height,
         r: rand(1, 2.4),
         par: rand(0.25, 0.55),
-        a: rand(0.14, 0.45),
+        a,
         ph: rand(0, 9),
-      });
+      };
+      seaSnow.push(fl);
+      SNOW_BUCKETS_SEA[Math.min(3, Math.floor((a - 0.14) / 0.08))].push(fl);
     }
     for (let i = 0; i < foreCount; i++) {
-      foreSnow.push({
+      const a = rand(0.18, 0.55);
+      const fl: SnowFlake = {
         x: Math.random() * width,
         y: Math.random() * height,
         r: rand(1.4, 3),
         par: rand(0.75, 1.2),
-        a: rand(0.18, 0.55),
+        a,
         ph: rand(0, 9),
-      });
+      };
+      foreSnow.push(fl);
+      SNOW_BUCKETS_FORE[Math.min(3, Math.floor((a - 0.18) / 0.095))].push(fl);
     }
   };
 
-  // Roaming silhouette fish
+  // Roaming silhouette fish / high-altitude birds
   const roamFish: RoamFish[] = [];
   for (let i = 0; i < 4; i++) {
     roamFish.push({
@@ -498,8 +647,8 @@ export function createDescentEngine(
 
   // Coordinate helpers
   const centerX = () => width / 2 - 24 * (width < 700 ? 1 : 0);
-  const ey = (depth: number) => height / 2 + (depth - bobCamDepth) * 2;
-  const invY = (screenY: number) => bobCamDepth + (screenY - height / 2) / 2;
+  const ey = (depth: number) => height / 2 + dir() * (depth - bobCamDepth) * 2;
+  const invY = (screenY: number) => bobCamDepth + dir() * ((screenY - height / 2) / 2);
   const visibleDepth = (depth: number, margin: number) => {
     const sy = ey(depth);
     return sy > -margin && sy < height + margin;
@@ -668,14 +817,14 @@ export function createDescentEngine(
   };
   mascotEl.addEventListener('keydown', onMascotKey);
 
-  // Bioluminescent mouse sparkle below 550m
+  // Bioluminescent mouse sparkle in deep/high zones
   let lastPointerSpark = 0;
   const onPointerMove = (e: PointerEvent) => {
     const now = performance.now();
     if (reducedMotion || lowPower || bobCamDepth <= 550 || now - lastPointerSpark <= 50) return;
     if (sparks.length >= 250) return;
     lastPointerSpark = now;
-    const rect = container.getBoundingClientRect();
+    const rect = cachedContainerRect ?? container.getBoundingClientRect();
     sparks.push({
       x: e.clientX - rect.left + rand(-6, 6),
       d: invY(e.clientY - rect.top) + rand(-4, 4),
@@ -684,7 +833,7 @@ export function createDescentEngine(
       r: 1.6,
       life: 0.9,
       t: 0,
-      color: '#4de3ff',
+      color: polarity === 'daillirk' ? '#ff9ebb' : '#4de3ff',
     });
   };
   container.addEventListener('pointermove', onPointerMove);
@@ -694,7 +843,6 @@ export function createDescentEngine(
     const dockEl = container.parentElement?.querySelector('.ds-dock') as HTMLElement | null;
     const dockTop = dockEl && dockEl.offsetTop > 0 ? dockEl.offsetTop : Math.max(240, height - 92);
     const cardH = cardEl.offsetHeight || 136;
-    // Leave safe top clearance below HUD (78px) especially when mobile virtual keyboard shrinks viewport
     const maxBottom = Math.max(12, Math.min(width < 700 ? 175 : 210, (dockTop - cardH) / 2));
     const minTopClearance = height < 540 ? 74 : 88;
     const desiredTopFromDock = Math.max(minTopClearance, (dockTop - cardH) / 2);
@@ -719,6 +867,13 @@ export function createDescentEngine(
     foreCanvas.style.height = `${height}px`;
     foreCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    const neededWavePts = Math.ceil(width / 8) + 2;
+    if (waveHeights.length < neededWavePts) {
+      waveHeights = new Float32Array(neededWavePts);
+    }
+    cachedContainerRect = container.getBoundingClientRect();
+    cachedMascotHalfW = (mascotEl.offsetWidth || 64) / 2;
+
     surfaceEl.style.top = `${Math.round(-height * 0.42)}px`;
     layoutDirty = true;
     initSnow();
@@ -729,7 +884,7 @@ export function createDescentEngine(
   resizeObserver.observe(container);
   window.addEventListener('resize', resize);
 
-  const updateHudDots = (mode: GameMode, roundIdx: number, streak = 0) => {
+  const updateHudDots = (mode: GameMode, roundIdx: number, streak = 0, pol: GamePolarity = polarity) => {
     activeMode = mode;
     if (mode === 'marathon') {
       const activeIdx = roundIdx % ROUNDS_PER_DIVE;
@@ -737,8 +892,9 @@ export function createDescentEngine(
       Array.from(dotsEl.children).forEach((el, idx) => {
         el.className = idx < activeIdx ? 'done' : idx === activeIdx ? 'cur' : '';
       });
+      const prefix = pol === 'daillirk' ? 'SKY ROUND' : 'ABYSS ROUND';
       promptCountEl.textContent =
-        streak > 0 ? `ABYSS ROUND ${roundIdx + 1} · STREAK ${streak}` : `ABYSS ROUND ${roundIdx + 1}`;
+        streak > 0 ? `${prefix} ${roundIdx + 1} · STREAK ${streak}` : `${prefix} ${roundIdx + 1}`;
       return;
     }
 
@@ -773,15 +929,33 @@ export function createDescentEngine(
     }
   };
 
-  // Main 60fps animation loop
+  const rulerLabelCache = new Map<string, string>();
+  const getRulerLabel = (td: number, isDaillirk: boolean): string => {
+    if (td === 0) return '0m';
+    const key = `${isDaillirk ? '+' : '-'}${td}`;
+    let lbl = rulerLabelCache.get(key);
+    if (!lbl) {
+      lbl = `${isDaillirk ? '+' : '-'}${td.toLocaleString('en-US')}m`;
+      if (rulerLabelCache.size < 400) rulerLabelCache.set(key, lbl);
+    }
+    return lbl;
+  };
+
+  // Main 60fps animation loop (pauses automatically when document is hidden)
   let rafId = 0;
   let lastFrameTime = performance.now();
 
   const renderFrame = (now: number) => {
     if (destroyed) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      rafId = 0;
+      return;
+    }
     const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
     lastFrameTime = now;
     const tSec = now / 1000;
+    const curDir = dir();
+    const isDaillirk = curDir === -1;
 
     // Step tweens
     for (let i = activeTweens.length - 1; i >= 0; i--) {
@@ -796,63 +970,88 @@ export function createDescentEngine(
       }
     }
 
-    // Update prompt card vertical offset only when layout changed (avoids per-frame reflow jank)
+    // Update prompt card vertical offset only when layout changed (avoids per-frame reflow)
     if (cardEl && (phase === 'round' || phase === 'descend') && layoutDirty) {
       computeCardOffset();
       if (phase === 'round') {
-        targetCamDepth = playerDepth + cardTopY();
+        targetCamDepth = playerDepth + curDir * cardTopY();
       }
     }
 
-    // Camera exponential tracking + subtle underwater breathing bob
+    // Camera exponential tracking + gentle breathing bob
     camDepth += (targetCamDepth - camDepth) * (1 - Math.exp(-6.5 * dt));
     prevBobCamDepth = bobCamDepth;
     bobCamDepth = camDepth + (reducedMotion ? 0 : 2.2 * Math.sin(0.45 * tSec));
 
-    worldEl.style.transform = `translate3d(0,${(height / 2 - 2 * bobCamDepth).toFixed(2)}px,0)`;
+    worldEl.style.transform = `translate3d(0,${(height / 2 - curDir * 2 * bobCamDepth).toFixed(2)}px,0)`;
 
-    const depthLabel = `${Math.round(displayDepth).toLocaleString('en-US')}m`;
-    if (depthNumEl.textContent !== depthLabel) {
-      depthNumEl.textContent = depthLabel;
+    const depthInt = Math.round(displayDepth);
+    if (depthInt !== lastDisplayDepthInt) {
+      lastDisplayDepthInt = depthInt;
+      const depthLabel = isDaillirk
+        ? depthInt === 0
+          ? '0m'
+          : `+${depthInt.toLocaleString('en-US')}m`
+        : `${depthInt.toLocaleString('en-US')}m`;
+      if (depthLabel !== lastDepthLabel) {
+        lastDepthLabel = depthLabel;
+        depthNumEl.textContent = depthLabel;
+      }
     }
 
-    vignetteEl.style.opacity = Math.min(0.72, 0.25 + Math.max(0, bobCamDepth) / 2400).toFixed(3);
+    const vig = Math.min(0.72, 0.25 + Math.max(0, bobCamDepth) / 2400);
+    const vigKey = Math.round(vig * 200);
+    if (vigKey !== lastVignetteKey) {
+      lastVignetteKey = vigKey;
+      vignetteEl.style.opacity = vig.toFixed(3);
+    }
 
-    // 1) Draw sea canvas
-    const topDepth = bobCamDepth - height / 4;
-    const botDepth = bobCamDepth + height / 4;
+    // 1) Draw sea / sky canvas
+    const topDepth = bobCamDepth - curDir * (height / 4);
+    const botDepth = bobCamDepth + curDir * (height / 4);
+    const activeStops = isDaillirk ? DAILLIRK_SKY_STOPS_RGB : DEPTH_STOPS_RGB;
     const bgGrad = seaCtx.createLinearGradient(0, 0, 0, height);
-    bgGrad.addColorStop(0, depthColor(Math.max(0, topDepth)));
-    bgGrad.addColorStop(0.5, depthColor(Math.max(0, bobCamDepth)));
-    bgGrad.addColorStop(1, depthColor(Math.max(0, botDepth)));
+    bgGrad.addColorStop(0, stopColor(Math.max(0, topDepth), activeStops));
+    bgGrad.addColorStop(0.5, stopColor(Math.max(0, bobCamDepth), activeStops));
+    bgGrad.addColorStop(1, stopColor(Math.max(0, botDepth), activeStops));
     seaCtx.fillStyle = bgGrad;
     seaCtx.fillRect(0, 0, width, height);
 
-    drawParallaxRidges(seaCtx, width, height, bobCamDepth, ey, tSec, reducedMotion);
+    if (isDaillirk) {
+      drawDaillirkSkyWorld(seaCtx, width, height, bobCamDepth, ey, tSec, reducedMotion);
+    } else {
+      drawParallaxRidges(seaCtx, width, height, bobCamDepth, ey, tSec, reducedMotion);
+    }
 
     const surfaceScreenY = ey(0);
-    if (surfaceScreenY > -40) {
+    const showSurface = isDaillirk ? surfaceScreenY < height + 120 : surfaceScreenY > -40;
+    if (showSurface) {
       drawPixelSkyAndBoat(seaCtx, width, surfaceScreenY, tSec, 0);
 
-      // Wave silhouette filling ocean surface top
+      // Compute wave heights once per column step and share for both water fill & foam crest stroke
+      let wi = 0;
+      for (let x = 0; x <= width; x += 8) {
+        waveHeights[wi++] =
+          surfaceScreenY + 3 * Math.sin(0.02 * x + 1.6 * tSec) + 2.4 * Math.sin(0.011 * x - tSec);
+      }
+
       seaCtx.beginPath();
       seaCtx.moveTo(0, surfaceScreenY);
+      wi = 0;
       for (let x = 0; x <= width; x += 8) {
-        const wy =
-          surfaceScreenY + 3 * Math.sin(0.02 * x + 1.6 * tSec) + 2.4 * Math.sin(0.011 * x - tSec);
-        seaCtx.lineTo(x, wy);
+        seaCtx.lineTo(x, waveHeights[wi++]);
       }
-      seaCtx.lineTo(width, surfaceScreenY + 36);
-      seaCtx.lineTo(0, surfaceScreenY + 36);
+      const waterBottomY = isDaillirk ? Math.max(height, surfaceScreenY + 40) : surfaceScreenY + 36;
+      seaCtx.lineTo(width, waterBottomY);
+      seaCtx.lineTo(0, waterBottomY);
       seaCtx.closePath();
-      seaCtx.fillStyle = depthColor(0);
+      seaCtx.fillStyle = stopColor(0, DEPTH_STOPS_RGB);
       seaCtx.fill();
 
-      // White foam line along wave crest
       seaCtx.beginPath();
+      wi = 0;
       for (let x = 0; x <= width; x += 8) {
-        const wy =
-          surfaceScreenY + 3 * Math.sin(0.02 * x + 1.6 * tSec) + 2.4 * Math.sin(0.011 * x - tSec);
+        const wy = waveHeights[wi++];
         if (x === 0) seaCtx.moveTo(x, wy);
         else seaCtx.lineTo(x, wy);
       }
@@ -861,126 +1060,149 @@ export function createDescentEngine(
       seaCtx.stroke();
     }
 
-    // Background marine snow
-    const scrollPx = (bobCamDepth - prevBobCamDepth) * 2;
-    for (const s of seaSnow) {
-      s.y -= scrollPx * s.par - 7.2 * dt;
-      s.x += 9 * Math.sin(0.6 * tSec + s.ph) * dt;
-      if (s.y > height + 10) s.y -= height + 20;
-      if (s.y < -10) s.y += height + 20;
-      if (s.x > width + 10) s.x = -10;
-      if (s.x < -10) s.x = width + 10;
-      seaCtx.fillStyle = `rgba(200,220,255,${s.a})`;
-      seaCtx.fillRect(s.x, s.y, s.r, s.r);
+    // Background marine snow / sky motes (batched by 4 alpha buckets)
+    const scrollPx = curDir * (bobCamDepth - prevBobCamDepth) * 2;
+    const sinSlow = Math.sin(0.6 * tSec);
+    for (let b = 0; b < 4; b++) {
+      const bucket = SNOW_BUCKETS_SEA[b];
+      if (bucket.length === 0) continue;
+      seaCtx.fillStyle = SNOW_FILLS_SEA[b];
+      for (let i = 0; i < bucket.length; i++) {
+        const s = bucket[i];
+        s.y -= scrollPx * s.par - 7.2 * dt;
+        s.x += (9 * Math.sin(0.6 * tSec + s.ph) + sinSlow * 0.5) * dt;
+        if (s.y > height + 10) s.y -= height + 20;
+        else if (s.y < -10) s.y += height + 20;
+        if (s.x > width + 10) s.x = -10;
+        else if (s.x < -10) s.x = width + 10;
+        seaCtx.fillRect(s.x, s.y, s.r, s.r);
+      }
     }
 
-    // Depth-specific ocean wildlife silhouettes
+    // Depth- or altitude-specific wildlife silhouettes
     const silColor = 'rgba(4,9,18,0.85)';
-    if (visibleDepth(85, 80)) {
-      seaCtx.fillStyle = silColor;
-      for (let i = 0; i < 9; i++) {
-        const fx = ((26 * tSec + 46 * i + i * i * 7) % (width + 360)) - 180;
-        const fy = ey(85) + 12 * Math.sin(2 * tSec + i) + (i % 3) * 14;
-        drawFishSilhouette(seaCtx, fx, fy, 8, 1);
-      }
-    }
-    if (visibleDepth(800, 120)) {
-      for (let i = 0; i < 22; i++) {
-        const sx = 0.12 * width + 0.034 * width * i;
-        const sy = ey(800) + 22 * Math.sin(0.7 * tSec + 0.55 * i);
-        const alpha = Math.max(0.06, 0.25 + 0.2 * Math.sin(3 * tSec + i));
-        seaCtx.fillStyle = `rgba(77,227,255,${alpha})`;
-        seaCtx.beginPath();
-        seaCtx.arc(sx, sy, 2.2, 0, Math.PI * 2);
-        seaCtx.fill();
-      }
-    }
-    if (visibleDepth(980, 80)) {
-      for (let i = 0; i < 6; i++) {
-        const lx = ((14 * tSec + 110 * i) % (width + 200)) - 100;
-        const ly = ey(980) + 20 * Math.sin(tSec + 2 * i) + 8 * i;
+    if (!isDaillirk) {
+      if (visibleDepth(85, 80)) {
         seaCtx.fillStyle = silColor;
-        drawFishSilhouette(seaCtx, lx, ly, 5, -1);
-        seaCtx.fillStyle = `rgba(232,241,255,${0.25 + 0.25 * Math.sin(5 * tSec + i)})`;
-        seaCtx.fillRect(lx - 1, ly - 1, 2, 2);
+        for (let i = 0; i < 9; i++) {
+          const fx = ((26 * tSec + 46 * i + i * i * 7) % (width + 360)) - 180;
+          const fy = ey(85) + 12 * Math.sin(2 * tSec + i) + (i % 3) * 14;
+          drawFishSilhouette(seaCtx, fx, fy, 8, 1);
+        }
       }
-    }
-    if (visibleDepth(3800, 160)) {
-      // Titanic hull silhouette at 3,800m
-      const tx = 0.5 * width;
-      const ty = ey(3800);
-      seaCtx.fillStyle = 'rgba(4,9,18,0.9)';
-      seaCtx.save();
-      seaCtx.translate(tx, ty);
-      seaCtx.rotate(0.06);
-      seaCtx.fillRect(-110, -8, 140, 22);
-      seaCtx.beginPath();
-      seaCtx.moveTo(-110, -8);
-      seaCtx.lineTo(-132, 14);
-      seaCtx.lineTo(-110, 14);
-      seaCtx.closePath();
-      seaCtx.fill();
-      for (let f = 0; f < 3; f++) {
-        seaCtx.fillRect(-92 + 34 * f, -22, 8, 14);
+      if (visibleDepth(800, 120)) {
+        for (let i = 0; i < 22; i++) {
+          const sx = 0.12 * width + 0.034 * width * i;
+          const sy = ey(800) + 22 * Math.sin(0.7 * tSec + 0.55 * i);
+          const alpha = Math.max(0.06, 0.25 + 0.2 * Math.sin(3 * tSec + i));
+          seaCtx.fillStyle = `rgba(77,227,255,${alpha.toFixed(2)})`;
+          seaCtx.beginPath();
+          seaCtx.arc(sx, sy, 2.2, 0, Math.PI * 2);
+          seaCtx.fill();
+        }
       }
-      seaCtx.fillRect(58, -4, 60, 18);
-      seaCtx.restore();
-    }
-    if (visibleDepth(4400, 80)) {
-      for (let i = 0; i < 8; i++) {
-        const px = (0.13 * i + 0.05) * width + 14 * Math.sin(0.8 * tSec + 2 * i);
-        const py = ey(4400) + 18 * Math.sin(1.3 * tSec + i) + (i % 3) * 10;
-        seaCtx.fillStyle = `rgba(255,93,143,${0.15 + 0.2 * Math.sin(4 * tSec + 3 * i)})`;
-        seaCtx.fillRect(px, py, 2, 2);
+      if (visibleDepth(980, 80)) {
+        for (let i = 0; i < 6; i++) {
+          const lx = ((14 * tSec + 110 * i) % (width + 200)) - 100;
+          const ly = ey(980) + 20 * Math.sin(tSec + 2 * i) + 8 * i;
+          seaCtx.fillStyle = silColor;
+          drawFishSilhouette(seaCtx, lx, ly, 5, -1);
+          seaCtx.fillStyle = `rgba(232,241,255,${(0.25 + 0.25 * Math.sin(5 * tSec + i)).toFixed(2)})`;
+          seaCtx.fillRect(lx - 1, ly - 1, 2, 2);
+        }
       }
-    }
+      if (visibleDepth(3800, 160)) {
+        const tx = 0.5 * width;
+        const ty = ey(3800);
+        seaCtx.fillStyle = 'rgba(4,9,18,0.9)';
+        seaCtx.save();
+        seaCtx.translate(tx, ty);
+        seaCtx.rotate(0.06);
+        seaCtx.fillRect(-110, -8, 140, 22);
+        seaCtx.beginPath();
+        seaCtx.moveTo(-110, -8);
+        seaCtx.lineTo(-132, 14);
+        seaCtx.lineTo(-110, 14);
+        seaCtx.closePath();
+        seaCtx.fill();
+        for (let f = 0; f < 3; f++) {
+          seaCtx.fillRect(-92 + 34 * f, -22, 8, 14);
+        }
+        seaCtx.fillRect(58, -4, 60, 18);
+        seaCtx.restore();
+      }
+      if (visibleDepth(4400, 80)) {
+        for (let i = 0; i < 8; i++) {
+          const px = (0.13 * i + 0.05) * width + 14 * Math.sin(0.8 * tSec + 2 * i);
+          const py = ey(4400) + 18 * Math.sin(1.3 * tSec + i) + (i % 3) * 10;
+          seaCtx.fillStyle = `rgba(255,93,143,${(0.15 + 0.2 * Math.sin(4 * tSec + 3 * i)).toFixed(2)})`;
+          seaCtx.fillRect(px, py, 2, 2);
+        }
+      }
 
-    // Roaming silhouette fish
-    seaCtx.fillStyle = 'rgba(4,9,18,0.7)';
-    const motionDt = reducedMotion ? 0 : dt;
-    for (const f of roamFish) {
-      f.x += f.sp * motionDt;
-      if (f.sp > 0 && f.x > width + 60) {
-        f.x = -60;
-        f.dOff = rand(-200, 200);
+      seaCtx.fillStyle = 'rgba(4,9,18,0.7)';
+      const motionDt = reducedMotion ? 0 : dt;
+      for (const f of roamFish) {
+        f.x += f.sp * motionDt;
+        if (f.sp > 0 && f.x > width + 60) {
+          f.x = -60;
+          f.dOff = rand(-200, 200);
+        }
+        if (f.sp < 0 && f.x < -60) {
+          f.x = width + 60;
+          f.dOff = rand(-200, 200);
+        }
+        const fy = ey(bobCamDepth + f.dOff) + 10 * Math.sin(tSec + f.ph);
+        if (bobCamDepth + f.dOff > 20) {
+          drawFishSilhouette(seaCtx, f.x, fy, f.s, Math.sign(f.sp));
+        }
       }
-      if (f.sp < 0 && f.x < -60) {
-        f.x = width + 60;
-        f.dOff = rand(-200, 200);
+    } else if (visibleDepth(210, 120)) {
+      // Gliding crisp seagull silhouettes in lower sky
+      seaCtx.strokeStyle = 'rgba(232,241,255,0.78)';
+      seaCtx.lineWidth = 2;
+      seaCtx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const bx = ((28 * tSec + 95 * i) % (width + 180)) - 90;
+        const by = ey(210) + Math.sin(2.4 * tSec + i * 1.4) * 14 + (i % 3) * 16;
+        const flap = Math.sin(6.5 * tSec + i * 1.7) * 4;
+        seaCtx.moveTo(bx - 8, by - flap);
+        seaCtx.lineTo(bx, by);
+        seaCtx.lineTo(bx + 8, by - flap);
       }
-      const fy = ey(bobCamDepth + f.dOff) + 10 * Math.sin(tSec + f.ph);
-      if (bobCamDepth + f.dOff > 20) {
-        drawFishSilhouette(seaCtx, f.x, fy, f.s, Math.sign(f.sp));
-      }
+      seaCtx.stroke();
     }
 
     // 2) Draw foreground canvas
     foreCtx.clearRect(0, 0, width, height);
 
-    for (const s of foreSnow) {
-      s.y -= scrollPx * s.par - 12 * dt;
-      s.x += 13.2 * Math.sin(0.5 * tSec + s.ph) * dt;
-      if (s.y > height + 12) s.y -= height + 24;
-      if (s.y < -12) s.y += height + 24;
-      if (s.x > width + 12) s.x = -12;
-      if (s.x < -12) s.x = width + 12;
-      foreCtx.fillStyle = `rgba(220,235,255,${s.a})`;
-      foreCtx.fillRect(s.x, s.y, s.r, s.r);
+    for (let b = 0; b < 4; b++) {
+      const bucket = SNOW_BUCKETS_FORE[b];
+      if (bucket.length === 0) continue;
+      foreCtx.fillStyle = SNOW_FILLS_FORE[b];
+      for (let i = 0; i < bucket.length; i++) {
+        const s = bucket[i];
+        s.y -= scrollPx * s.par - 12 * dt;
+        s.x += 13.2 * Math.sin(0.5 * tSec + s.ph) * dt;
+        if (s.y > height + 12) s.y -= height + 24;
+        else if (s.y < -12) s.y += height + 24;
+        if (s.x > width + 12) s.x = -12;
+        else if (s.x < -12) s.x = width + 12;
+        foreCtx.fillRect(s.x, s.y, s.r, s.r);
+      }
     }
 
-    // Active plunge glow + orbiting schooler fish
+    // Active plunge glow (pre-baked stamp) + orbiting schooler fish
     if (plunging) {
       const px = centerX() + chipOffsetX;
       const py = ey(plungeDepth);
-      const glow = foreCtx.createRadialGradient(px, py - 32, 6, px, py - 32, 80);
-      glow.addColorStop(0, 'rgba(77,227,255,.14)');
-      glow.addColorStop(1, 'rgba(77,227,255,0)');
-      foreCtx.fillStyle = glow;
-      foreCtx.beginPath();
-      foreCtx.arc(px, py - 32, 80, 0, Math.PI * 2);
-      foreCtx.fill();
+      const glowStamp = getGlowStamp(isDaillirk);
+      if (glowStamp) {
+        foreCtx.drawImage(glowStamp, Math.round(px - 80), Math.round(py - 112));
+      }
 
-      if (activePlungeTier === 'schooler' && schoolerFishImg.complete) {
+      const activeFxTier = isDaillirk && activePlungeTier ? DAILLIRK_FX_MAP[activePlungeTier] : activePlungeTier;
+      if (activeFxTier === 'schooler' && schoolerFishImg.complete) {
         const offsets = [
           [-64, -26],
           [-88, 10],
@@ -992,17 +1214,17 @@ export function createDescentEngine(
         for (let i = 0; i < offsets.length; i++) {
           const ox = px + offsets[i][0];
           const oy = py + offsets[i][1] + 6 * Math.sin(4 * tSec + i);
-          const dir = offsets[i][0] > 0 ? 1 : -1;
+          const fishDir = offsets[i][0] > 0 ? 1 : -1;
           foreCtx.save();
           foreCtx.translate(ox, oy);
-          foreCtx.scale(dir, 1);
+          foreCtx.scale(fishDir, 1);
           foreCtx.drawImage(schoolerFishImg, -18, -18, 36, 36);
           foreCtx.restore();
         }
       }
     }
 
-    // Orbiting Krill swarm for Krillion tier
+    // Orbiting Krill swarm
     if (orbitItems && krillImg.complete) {
       const ox =
         orbitMode === 'follow' && plunging
@@ -1017,12 +1239,12 @@ export function createDescentEngine(
             ? ey(orbitCenter.d)
             : height / 2;
       const scaleMul = orbitMode === 'hold' ? 0.62 : 1;
+      foreCtx.globalAlpha = Math.max(0, 0.92 - 1.15 * orbitSpread);
       for (const it of orbitItems) {
         const rad = it.rad * scaleMul * (1 + 7 * orbitSpread);
         const ix = ox + Math.cos(it.ang + tSec * it.w) * rad * 1.12;
         const iy = oy + Math.sin(it.ang + tSec * it.w) * rad * 0.62 + 4 * Math.sin(2.2 * tSec + it.ph);
         const facing = -Math.sin(it.ang + tSec * it.w) * it.w > 0 ? 1 : -1;
-        foreCtx.globalAlpha = Math.max(0, 0.92 - 1.15 * orbitSpread);
         foreCtx.save();
         foreCtx.translate(ix, iy);
         foreCtx.scale(facing, 1);
@@ -1032,116 +1254,118 @@ export function createDescentEngine(
       foreCtx.globalAlpha = 1;
     }
 
-    // Rising bubbles
+    // Rising bubbles (O(1) swap-and-pop)
+    foreCtx.lineWidth = 1.2;
     for (let i = bubbles.length - 1; i >= 0; i--) {
       const b = bubbles[i];
-      b.d -= b.vd * dt;
+      b.d -= curDir * b.vd * dt;
       b.life -= dt;
       const by = ey(b.d);
       if (b.life <= 0 || by < -30 || by > height + 60) {
-        bubbles.splice(i, 1);
+        bubbles[i] = bubbles[bubbles.length - 1];
+        bubbles.pop();
         continue;
       }
       const bx = b.x + 3 * Math.sin(3 * tSec + b.wob);
       const alpha = Math.min(0.7, 0.5 * b.life);
-      foreCtx.strokeStyle = `rgba(${b.col},${alpha})`;
-      foreCtx.lineWidth = 1.2;
+      foreCtx.strokeStyle = `rgba(${b.col},${alpha.toFixed(2)})`;
       foreCtx.beginPath();
       foreCtx.arc(bx, by, b.r, 0, Math.PI * 2);
       foreCtx.stroke();
     }
 
-    // Rare squid ink puffs
+    // Ink puffs via pre-baked stamp (O(1) swap-and-pop)
+    const inkStamp = inkPuffs.length > 0 ? getInkStamp() : null;
     for (let i = inkPuffs.length - 1; i >= 0; i--) {
       const p = inkPuffs[i];
       p.t += dt;
       const ratio = p.t / p.life;
       if (ratio >= 1) {
-        inkPuffs.splice(i, 1);
+        inkPuffs[i] = inkPuffs[inkPuffs.length - 1];
+        inkPuffs.pop();
         continue;
       }
       p.vx *= 1 - 1.6 * dt;
       p.vd *= 1 - 1.6 * dt;
       p.x += p.vx * dt;
-      p.d += p.vd * dt;
-      const py = ey(p.d);
-      const pr = p.r * (0.4 + ratio);
-      foreCtx.globalAlpha = 0.55 * (1 - ratio);
-      const g = foreCtx.createRadialGradient(p.x, py, 0, p.x, py, pr);
-      g.addColorStop(0, 'rgba(60,4,14,.95)');
-      g.addColorStop(1, 'rgba(20,0,6,0)');
-      foreCtx.fillStyle = g;
-      foreCtx.beginPath();
-      foreCtx.arc(p.x, py, pr, 0, Math.PI * 2);
-      foreCtx.fill();
+      p.d += curDir * p.vd * dt;
+      if (inkStamp) {
+        const py = ey(p.d);
+        const pr = p.r * (0.4 + ratio);
+        foreCtx.globalAlpha = 0.55 * (1 - ratio);
+        foreCtx.drawImage(inkStamp, p.x - pr, py - pr, pr * 2, pr * 2);
+      }
     }
     foreCtx.globalAlpha = 1;
 
-    // Sparks
+    // Sparks (O(1) swap-and-pop)
     for (let i = sparks.length - 1; i >= 0; i--) {
       const sp = sparks[i];
       sp.t += dt;
       if (sp.t > sp.life) {
-        sparks.splice(i, 1);
+        sparks[i] = sparks[sparks.length - 1];
+        sparks.pop();
         continue;
       }
       sp.x += sp.vx * dt;
-      sp.d += sp.vd * dt;
+      sp.d += curDir * sp.vd * dt;
       sp.vx *= 1 - 2.4 * dt;
       sp.vd *= 1 - 2.4 * dt;
-      sp.vd += (sp.grav ? 26 : -8) * dt;
+      sp.vd += curDir * (sp.grav ? 26 : -8) * dt;
       foreCtx.globalAlpha = 1 - sp.t / sp.life;
       foreCtx.fillStyle = sp.color;
       foreCtx.fillRect(sp.x - sp.r / 2, ey(sp.d) - sp.r / 2, sp.r, sp.r);
     }
     foreCtx.globalAlpha = 1;
 
-    // Right-edge Depth Ruler + YOU marker
+    // Right-edge Depth / Altitude Ruler + YOU marker (batched into ONE path stroke!)
     const rulerX = width - 14;
-    const minTickD = Math.max(0, 10 * Math.floor(topDepth / 10));
-    const maxTickD = botDepth;
-    const zeroY = Math.max(0, ey(0));
+    const minTickD = Math.max(0, 10 * Math.floor(Math.min(topDepth, botDepth) / 10));
+    const maxTickD = Math.max(0, Math.max(topDepth, botDepth));
+    const zeroY = ey(0);
+    const youY = ey(roundCount > 0 ? playerDepth : -100);
 
-    foreCtx.strokeStyle = 'rgba(125,147,184,.55)';
+    foreCtx.strokeStyle = isDaillirk ? 'rgba(255,158,187,.5)' : 'rgba(125,147,184,.55)';
     foreCtx.lineWidth = 2;
-    foreCtx.font = '13px "VT323", monospace';
-    foreCtx.textAlign = 'right';
+    foreCtx.beginPath();
 
-    if (zeroY < height) {
-      foreCtx.beginPath();
-      foreCtx.moveTo(rulerX, zeroY);
+    if (!isDaillirk && zeroY < height) {
+      foreCtx.moveTo(rulerX, Math.max(0, zeroY));
       foreCtx.lineTo(rulerX, height);
-      foreCtx.stroke();
+    } else if (isDaillirk && zeroY > 0) {
+      foreCtx.moveTo(rulerX, 0);
+      foreCtx.lineTo(rulerX, Math.min(height, zeroY));
     }
 
-    const youY = ey(roundCount > 0 ? playerDepth : -100);
     for (let td = minTickD; td <= maxTickD; td += 10) {
       const ty = ey(td);
       if (ty < -4 || ty > height + 4) continue;
       const tickW = td % 100 === 0 ? 16 : td % 50 === 0 ? 10 : 5;
-      foreCtx.beginPath();
       foreCtx.moveTo(rulerX - tickW, ty);
       foreCtx.lineTo(rulerX, ty);
-      foreCtx.stroke();
-      if (td % 100 === 0 && !(roundCount > 0 && Math.abs(ty - youY) < 14)) {
-        foreCtx.fillStyle = 'rgba(125,147,184,.95)';
-        foreCtx.fillText(
-          td === 0 ? '0m' : `-${td.toLocaleString('en-US')}m`,
-          rulerX - tickW - 5,
-          ty + 4,
-        );
-      }
+    }
+    foreCtx.stroke();
+
+    foreCtx.font = '13px "VT323", monospace';
+    foreCtx.textAlign = 'right';
+    foreCtx.fillStyle = isDaillirk ? 'rgba(255,214,232,.92)' : 'rgba(125,147,184,.95)';
+    for (let td = minTickD - (minTickD % 100); td <= maxTickD; td += 100) {
+      if (td < 0) continue;
+      const ty = ey(td);
+      if (ty < -4 || ty > height + 4) continue;
+      if (roundCount > 0 && Math.abs(ty - youY) < 14) continue;
+      foreCtx.fillText(getRulerLabel(td, isDaillirk), rulerX - 21, ty + 4);
     }
 
     if (roundCount > 0 && youY > -20 && youY < height + 20) {
-      foreCtx.fillStyle = '#ff5d8f';
+      foreCtx.fillStyle = isDaillirk ? '#ffd166' : '#ff5d8f';
       foreCtx.beginPath();
       foreCtx.moveTo(rulerX + 4, youY);
       foreCtx.lineTo(rulerX + 12, youY - 5);
       foreCtx.lineTo(rulerX + 12, youY + 5);
       foreCtx.closePath();
       foreCtx.fill();
-      foreCtx.strokeStyle = 'rgba(255,93,143,.85)';
+      foreCtx.strokeStyle = isDaillirk ? 'rgba(255,209,102,.88)' : 'rgba(255,93,143,.85)';
       foreCtx.beginPath();
       foreCtx.moveTo(rulerX - 20, youY);
       foreCtx.lineTo(rulerX + 4, youY);
@@ -1150,7 +1374,7 @@ export function createDescentEngine(
       foreCtx.fillText('YOU', rulerX - 24, youY + 4);
     }
 
-    // 3) Spring-follow Mascot Buddy
+    // 3) Spring-follow Mascot Buddy (cached halfM avoids per-frame reflow!)
     if (perchedIconEl && !perchedIconEl.isConnected) {
       perchedIconEl = null;
       mascotEl.classList.remove('perched');
@@ -1165,7 +1389,7 @@ export function createDescentEngine(
       };
     } else if (perchedIconEl) {
       const iRect = perchedIconEl.getBoundingClientRect();
-      const cRect = container.getBoundingClientRect();
+      const cRect = cachedContainerRect ?? container.getBoundingClientRect();
       targetM = {
         x: iRect.left - cRect.left + iRect.width / 2,
         y: iRect.top - cRect.top + iRect.height / 2,
@@ -1173,9 +1397,13 @@ export function createDescentEngine(
       };
       mascotEl.classList.add('perched');
     } else if (phase === 'intro') {
-      targetM = { x: 0.72 * width, y: ey(0) + 105, rot: 0 };
+      targetM = {
+        x: 0.72 * width,
+        y: isDaillirk ? Math.max(120, ey(0) - 52) : ey(0) + 105,
+        rot: 0,
+      };
     } else if (phase === 'plunge') {
-      targetM = { x: Math.min(centerX() + 95, width - 44), y: ey(plungeDepth) - 14, rot: 24 };
+      targetM = { x: Math.min(centerX() + 95, width - 44), y: ey(plungeDepth) - 14, rot: isDaillirk ? -24 : 24 };
     } else if (phase === 'landed') {
       targetM = { x: 0.16 * width, y: 0.28 * height, rot: -8 };
     } else if (phase === 'round' || phase === 'descend') {
@@ -1192,11 +1420,11 @@ export function createDescentEngine(
     mRot += (targetM.rot - mRot) * followAlpha;
 
     const bobAmp = reducedMotion ? 0 : Math.sin(1.7 * tSec) * (perchedIconEl ? 3 : 6);
-    const halfM = (mascotEl.offsetWidth || 64) / 2;
+    const halfM = cachedMascotHalfW;
     const swayRot = reducedMotion ? 0 : Math.sin(1.1 * tSec) * (perchedIconEl ? 1.5 : 4);
-    mascotEl.style.transform = `translate3d(${mx - halfM}px,${
+    mascotEl.style.transform = `translate3d(${(mx - halfM).toFixed(1)}px,${(
       my - halfM + bobAmp
-    }px,0) rotate(${mRot + swayRot}deg)`;
+    ).toFixed(1)}px,0) rotate(${(mRot + swayRot).toFixed(2)}deg)`;
 
     if (!reducedMotion && tSec - lastBubbleTime > 2.2 + Math.random()) {
       lastBubbleTime = tSec;
@@ -1219,11 +1447,32 @@ export function createDescentEngine(
     rafId = requestAnimationFrame(renderFrame);
   };
 
+  const onVisibilityChange = () => {
+    if (destroyed || typeof document === 'undefined') return;
+    if (!document.hidden && rafId === 0) {
+      lastFrameTime = performance.now();
+      rafId = requestAnimationFrame(renderFrame);
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+
   rafId = requestAnimationFrame(renderFrame);
+
+  const applyPolarityInternal = (nextPol: GamePolarity) => {
+    if (polarity === nextPol) return;
+    polarity = nextPol;
+    stageEl.dataset.polarity = polarity;
+    depthLabelEl.textContent = polarity === 'daillirk' ? 'ALTITUDE' : 'DEPTH';
+    rebuildTitle();
+    rebuildAmbientMarkers();
+  };
 
   // Public Engine Methods
   return {
     intro(opts) {
+      if (opts?.polarity) applyPolarityInternal(opts.polarity);
       if (opts?.tagline !== undefined) taglineEl.textContent = opts.tagline;
       if (opts?.subline !== undefined) sublineEl.textContent = opts.subline;
       if (opts?.mode) activeMode = opts.mode;
@@ -1247,12 +1496,13 @@ export function createDescentEngine(
 
       playerDepth = 0;
       displayDepth = 0;
+      lastDisplayDepthInt = -1;
       roundCount = 0;
       updateScoreHud(0, false);
-      promptCountEl.textContent = 'SURFACE';
+      promptCountEl.textContent = polarity === 'daillirk' ? 'SEA LEVEL' : 'SURFACE';
       renderDots(ROUNDS_PER_DIVE);
       phase = 'intro';
-      targetCamDepth = -45;
+      targetCamDepth = restCamDepth();
     },
 
     descendToRound(
@@ -1262,12 +1512,13 @@ export function createDescentEngine(
       durationMs = 2400,
       mode = activeMode,
       category?: string,
+      pol?: GamePolarity,
     ) {
+      if (pol) applyPolarityInternal(pol);
       activeMode = mode;
       const startDepth = playerDepth;
       ensureWorldDepth(startDepth + 1500);
 
-      // Smoothly fade out prior landed banners (matching Krillion)
       worldEl.querySelectorAll('.ds-landed').forEach((el) => {
         const div = el as HTMLDivElement;
         div.style.transition = 'opacity 0.6s ease-out';
@@ -1284,15 +1535,22 @@ export function createDescentEngine(
       phase = 'descend';
       triggerCrtZap();
 
-      updateHudDots(mode, roundIndex, roundCount);
+      updateHudDots(mode, roundIndex, roundCount, polarity);
 
+      const isDaillirk = polarity === 'daillirk';
       const card = document.createElement('div');
       card.className = 'ds-card ds-px';
-      card.style.top = `${2 * startDepth}px`;
+      card.style.top = `${worldY(startDepth)}px`;
       card.style.animationDelay = '0.45s';
       const roundLabel =
-        mode === 'marathon' ? `ABYSS ROUND ${roundIndex + 1}` : `PROMPT ${roundIndex + 1} OF ${totalRounds}`;
-      card.innerHTML = `<div class="rnd"></div><div class="prompt"></div><div class="hint">▼ rarer answers sink deeper ▼</div>`;
+        mode === 'marathon'
+          ? `${isDaillirk ? 'SKY ROUND' : 'ABYSS ROUND'} ${roundIndex + 1}`
+          : `PROMPT ${roundIndex + 1} OF ${totalRounds}`;
+      card.innerHTML = `<div class="rnd"></div><div class="prompt"></div><div class="hint">${
+        isDaillirk
+          ? '▲ basic answers float higher · plankton = 100 ▲'
+          : '▼ rarer answers sink deeper ▼'
+      }</div>`;
       card.querySelector('.rnd')!.textContent = category
         ? `${roundLabel} · ${category.toUpperCase()}`
         : roundLabel;
@@ -1301,9 +1559,9 @@ export function createDescentEngine(
       cardEl = card;
       computeCardOffset();
 
-      // Smooth cubic ease-in-out descent tween to the prompt card depth
+      // Smooth cubic ease-in-out camera pan to prompt card depth/altitude
       const fromCam = targetCamDepth;
-      const goalDepth = startDepth + cardTopY();
+      const goalDepth = startDepth + dir() * cardTopY();
       const tweenMs = reducedMotion ? 180 : Math.max(600, durationMs);
       addTween(
         tweenMs,
@@ -1321,23 +1579,26 @@ export function createDescentEngine(
     },
 
     plunge(payload, onDone) {
+      const plungePol = payload.polarity ?? polarity;
+      if (plungePol !== polarity) applyPolarityInternal(plungePol);
+      const isDaillirk = polarity === 'daillirk';
+      const curDir = dir();
       const startDepth = playerDepth;
       const deltaDepth = payload.tier ? payload.points * METERS_PER_POINT : 40;
       const destDepth = startDepth + deltaDepth;
       ensureWorldDepth(destDepth + 600);
       worldEl.classList.add('ds-reveal');
 
-      // Dissolve prompt card with cyan spark burst
+      // Dissolve prompt card with spark burst
       if (cardEl) {
         const dying = cardEl;
-        spawnSparks(centerX(), ey(startDepth + 60), '#4de3ff', 12, 0.6);
+        spawnSparks(centerX(), ey(startDepth + 60), isDaillirk ? '#ff9ebb' : '#4de3ff', 12, 0.6);
         dying.classList.add('gone');
         scheduleTimeout(() => dying.remove(), 650);
         cardEl = null;
       }
 
       if (!payload.tier) {
-        // Timeout / Miss (1:1 Krillion choreography: shake + CRT zap + miss sfx + slate flash + sad mascot)
         phase = 'plunge';
         triggerShake();
         triggerCrtZap();
@@ -1349,7 +1610,7 @@ export function createDescentEngine(
           phase = 'landed';
           const landed = document.createElement('div');
           landed.className = 'ds-landed miss';
-          landed.style.top = `${2 * destDepth}px`;
+          landed.style.top = `${worldY(destDepth)}px`;
           landed.style.setProperty('--tc', 'var(--tier-miss)');
           landed.innerHTML = `<div class="tname">NOTHING LANDED</div><div class="tans"></div><div class="tpts"><b>+0 PTS</b></div><div class="tsub"></div>`;
           landed.querySelector('.tans')!.textContent = payload.answerText
@@ -1360,7 +1621,7 @@ export function createDescentEngine(
           playerDepth = startDepth;
           displayDepth = startDepth;
           roundCount += 1;
-          targetCamDepth = destDepth + 30;
+          targetCamDepth = destDepth + curDir * 30;
           updateScoreHud(payload.newScore, false);
           scheduleTimeout(() => worldEl.classList.remove('ds-reveal'), 900);
           onDone?.();
@@ -1369,6 +1630,7 @@ export function createDescentEngine(
       }
 
       const tier = payload.tier;
+      const fxTier: TierId = isDaillirk ? DAILLIRK_FX_MAP[tier] : tier;
       phase = 'plunge';
       plunging = true;
       activePlungeTier = tier;
@@ -1376,13 +1638,14 @@ export function createDescentEngine(
       plungeDepth = launchDepth;
       chipOffsetX = 0;
 
-      // Spawn 6 tier lines with staggered fade-in (matching Krillion)
+      // Spawn 6 tier lines (lowest -> highest point value along travel direction)
       removeTierLines(true);
-      tierLines = TIERS_ASCENDING.map((tDef, idx) => {
+      const tierLadder = isDaillirk ? TIERS_DAILLIRK_ASCENDING : TIERS_ASCENDING;
+      tierLines = tierLadder.map((tDef, idx) => {
         const lineD = startDepth + tDef.score * METERS_PER_POINT;
         const lineEl = document.createElement('div');
         lineEl.className = 'ds-tierline';
-        lineEl.style.top = `${2 * lineD}px`;
+        lineEl.style.top = `${worldY(lineD)}px`;
         lineEl.style.setProperty('--tc', TIER_HEX[tDef.id]);
         lineEl.style.opacity = '0';
         lineEl.innerHTML = `<div class="tag"><img src="${getTierSprite(
@@ -1399,12 +1662,12 @@ export function createDescentEngine(
         return { tier: tDef.id, d: lineD, passed: false, el: lineEl };
       });
 
-      // Spawn falling answer chip (uppercase smart-quoted, matching Krillion)
+      // Spawn falling (or soaring!) answer chip
       const chip = document.createElement('div');
       chip.className = 'ds-chip ds-px';
       chip.textContent = `“${payload.answerText.toUpperCase()}”`;
       chip.style.setProperty('--cc', TIER_HEX[tier]);
-      chip.style.transform = `translate3d(-50%, ${2 * launchDepth}px, 0)`;
+      chip.style.transform = `translate3d(-50%, ${worldY(launchDepth)}px, 0)`;
       worldEl.appendChild(chip);
 
       audio.event('sink');
@@ -1418,16 +1681,14 @@ export function createDescentEngine(
         krillion: { dur: 4600, ease: easeInOutCubic },
       };
 
-      const cfg = plungeTiming[tier];
+      const cfg = plungeTiming[fxTier];
 
-      // Initial tier-specific choreography (1:1 with Krillion)
-      if (tier === 'plankton') {
+      if (fxTier === 'plankton') {
         triggerMascotAnim('sad', cfg.dur + 800);
-      } else if (tier === 'tooclever') {
+      } else if (fxTier === 'tooclever') {
         triggerFlash('rgba(255,159,67,.7)', 3, 130);
         triggerShake();
         triggerMascotAnim('faint', 2400);
-        // Everyone reached for it — school of fish swarms across the viewport!
         const swarmCount = width < 700 ? 8 : 11;
         for (let i = 0; i < swarmCount; i++) {
           const fish = document.createElement('img');
@@ -1456,13 +1717,13 @@ export function createDescentEngine(
           );
           scheduleTimeout(() => fish.remove(), Math.min(delay + dur + 100, cfg.dur + 1400));
         }
-      } else if (tier === 'rare') {
+      } else if (fxTier === 'rare') {
         triggerFlash('rgba(255,82,82,.4)', 1, 220);
         spawnInk(centerX(), ey(launchDepth), 10);
-      } else if (tier === 'deepcut') {
+      } else if (fxTier === 'deepcut') {
         updateSpotlight(centerX(), ey(launchDepth));
         dimEl.classList.add('on');
-      } else if (tier === 'krillion') {
+      } else if (fxTier === 'krillion') {
         triggerFlash('rgba(255,209,102,.45)', 1, 180);
         chip.classList.add('gold');
         orbitMode = 'follow';
@@ -1488,13 +1749,13 @@ export function createDescentEngine(
         (u) => {
           plungeDepth = lerp(launchDepth, destDepth, u);
           let rot = 0;
-          if (tier === 'plankton') {
+          if (fxTier === 'plankton') {
             chipOffsetX = 36 * Math.sin(7 * u) * (1 - 0.25 * u);
             rot = 0.55 * chipOffsetX;
-          } else if (tier === 'tooclever') {
+          } else if (fxTier === 'tooclever') {
             chipOffsetX = 7 * Math.sin(42 * u) + rand(-2, 2);
             rot = rand(-3, 3);
-          } else if (tier === 'krillion') {
+          } else if (fxTier === 'krillion') {
             chipOffsetX = Math.sin(24 * u) * (1 - u) * 26;
             rot = 0.5 * chipOffsetX;
           } else {
@@ -1503,22 +1764,22 @@ export function createDescentEngine(
           }
 
           chip.style.transform = `translate3d(calc(-50% + ${chipOffsetX}px),${
-            2 * plungeDepth
+            worldY(plungeDepth)
           }px,0) rotate(${rot}deg)`;
-          targetCamDepth = plungeDepth + 30;
-          if (tier !== 'krillion') {
+          targetCamDepth = plungeDepth + curDir * 30;
+          if (fxTier !== 'krillion') {
             displayDepth = lerp(startDisplayDepth, destDepth, u);
           }
 
           const sx = centerX() + chipOffsetX;
           const sy = ey(plungeDepth);
-          if (tier === 'plankton' && Math.random() < 0.25) {
+          if (fxTier === 'plankton' && Math.random() < 0.25) {
             spawnSlowBubble(sx + rand(-30, 30), sy);
-          } else if (tier === 'rare' && Math.random() < 0.09) {
+          } else if (fxTier === 'rare' && Math.random() < 0.09) {
             spawnInk(sx + rand(-20, 20), sy - 10, 3);
-          } else if (tier === 'krillion' && Math.random() < 0.5) {
+          } else if (fxTier === 'krillion' && Math.random() < 0.5) {
             spawnBubble(sx + rand(-30, 30), sy, 1.5 + 2 * Math.random());
-          } else if (tier === 'deepcut') {
+          } else if (fxTier === 'deepcut') {
             updateSpotlight(sx, sy);
             if (Math.random() < 0.3) spawnBubble(sx + rand(-20, 20), sy, 1 + 2 * Math.random());
           } else if (Math.random() < 0.6) {
@@ -1544,7 +1805,6 @@ export function createDescentEngine(
           chip.remove();
           phase = 'landed';
 
-          // Fade out the matching tierline so it doesn't bisect the landed tier banner
           if (tierLines) {
             for (const tl of tierLines) {
               if (tl.tier === tier) {
@@ -1555,17 +1815,16 @@ export function createDescentEngine(
           }
 
           audio.event(
-            tier === 'krillion'
+            fxTier === 'krillion'
               ? 'krillion'
-              : tier === 'plankton' || tier === 'tooclever'
+              : fxTier === 'plankton' || fxTier === 'tooclever'
                 ? 'land_small'
                 : 'land_big',
           );
 
-          // Render Landed Card
           const landed = document.createElement('div');
           landed.className = 'ds-landed';
-          landed.style.top = `${2 * destDepth}px`;
+          landed.style.top = `${worldY(destDepth)}px`;
           landed.style.setProperty('--tc', `var(--tier-${tier})`);
           landed.innerHTML = `<img class="icon" src="${getTierSprite(
             tier,
@@ -1573,22 +1832,22 @@ export function createDescentEngine(
             tier
           ].name.toUpperCase()}</div><div class="tans"></div><div class="tpts"><b>+${
             payload.points
-          } PTS</b> · sink ${(payload.points * METERS_PER_POINT).toLocaleString('en-US')}m</div><div class="tsub"></div>`;
+          } PTS</b> · ${isDaillirk ? 'rise' : 'sink'} ${(payload.points * METERS_PER_POINT).toLocaleString('en-US')}m</div><div class="tsub"></div>`;
           landed.querySelector('.tans')!.textContent = `“${payload.answerText}”`;
           landed.querySelector('.tsub')!.textContent = payload.sub;
           worldEl.appendChild(landed);
 
           playerDepth = destDepth;
           roundCount += 1;
-          targetCamDepth = destDepth + 30;
+          targetCamDepth = destDepth + curDir * 30;
 
           const landX = centerX();
           const landY = ey(destDepth);
           const hex = TIER_HEX[tier];
 
-          switch (tier) {
+          switch (fxTier) {
             case 'plankton':
-              spawnSparks(landX, landY, '#8fa3c4', 8, 0.4);
+              spawnSparks(landX, landY, hex, 8, 0.4);
               displayDepth = destDepth;
               updateScoreHud(payload.newScore, false);
               break;
@@ -1628,7 +1887,6 @@ export function createDescentEngine(
               mascotOrbit = { x: landX, d: destDepth };
 
               scheduleTimeout(() => {
-                // Gild mascot gold + 16 gold sparks + 12 festive confetti sparks (1:1 Krillion)
                 isGoldMascot = true;
                 applyMascotVisuals();
                 mascotEl.classList.remove('gilding');
@@ -1665,7 +1923,7 @@ export function createDescentEngine(
                 );
                 updateScoreHud(payload.newScore, true);
 
-                // 8-step depth odometer cranking
+                // 8-step depth/altitude odometer cranking
                 scheduleTimeout(() => {
                   const d0 = displayDepth;
                   let step = 0;
@@ -1720,9 +1978,10 @@ export function createDescentEngine(
       activeTweens.length = 0;
 
       const fromD = targetCamDepth;
-      const dur = Math.min(9000, Math.max(2500, 3 * fromD));
+      const goalRest = restCamDepth();
+      const dur = Math.min(9000, Math.max(2500, 3 * Math.abs(fromD)));
       addTween(dur, easeOutCubic, (v) => {
-        targetCamDepth = lerp(fromD, -45, v);
+        targetCamDepth = lerp(fromD, goalRest, v);
       });
       audio.event('surface');
     },
@@ -1742,7 +2001,7 @@ export function createDescentEngine(
     },
 
     typeFx(x, y) {
-      const rect = container.getBoundingClientRect();
+      const rect = cachedContainerRect ?? container.getBoundingClientRect();
       const lx = x - rect.left;
       const ly = y - rect.top;
       spawnBubble(lx + rand(-3, 3), ly + rand(4, 12), 1 + 2 * Math.random());
@@ -1754,7 +2013,7 @@ export function createDescentEngine(
     submitFx(rect) {
       triggerCrtZap();
       audio.event('submit');
-      const cRect = container.getBoundingClientRect();
+      const cRect = cachedContainerRect ?? container.getBoundingClientRect();
       for (let i = 0; i < 12; i++) {
         spawnBubble(
           rect.left - cRect.left + rand(0, rect.width),
@@ -1779,14 +2038,31 @@ export function createDescentEngine(
       applyMascotVisuals();
     },
 
+    setPolarity(pol) {
+      applyPolarityInternal(pol);
+      if (phase === 'intro') {
+        const rest = restCamDepth();
+        targetCamDepth = rest;
+        camDepth = rest;
+        bobCamDepth = rest;
+        prevBobCamDepth = rest;
+        promptCountEl.textContent = pol === 'daillirk' ? 'SEA LEVEL' : 'SURFACE';
+      }
+    },
+
     setPreferences(opts) {
+      const prevLowPower = lowPower;
       if (typeof opts.lowPower === 'boolean') lowPower = opts.lowPower;
       if (typeof opts.reducedMotion === 'boolean') reducedMotion = opts.reducedMotion;
       if (typeof opts.muted === 'boolean') audio.setMuted(opts.muted);
+      if (typeof opts.lowPower === 'boolean' && opts.lowPower !== prevLowPower) {
+        resize();
+      }
     },
 
-    setModeHud(mode, roundIndex, streak = 0) {
-      updateHudDots(mode, roundIndex, streak);
+    setModeHud(mode, roundIndex, streak = 0, pol?: GamePolarity) {
+      if (pol) applyPolarityInternal(pol);
+      updateHudDots(mode, roundIndex, streak, polarity);
     },
 
     destroy() {
@@ -1800,6 +2076,9 @@ export function createDescentEngine(
       activeTweens.length = 0;
       resizeObserver.disconnect();
       window.removeEventListener('resize', resize);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
       container.removeEventListener('pointermove', onPointerMove);
       mascotEl.removeEventListener('click', pokeMascot);
       mascotEl.removeEventListener('keydown', onMascotKey);

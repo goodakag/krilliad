@@ -1,7 +1,10 @@
+import { normalizeAnswer } from '../engine/matcher';
 import type { AnswerEntry, PromptItem, TierId } from '../engine/types';
-import type { RawAnswerSpec } from './promptHelpers';
+import { ELEMENTS } from './knowledgeElementsStates';
+import { CAPITALS } from './knowledgeWorld';
+import type { RawAnswerSpec, TierBuckets } from './promptHelpers';
 
-interface PromptExpansion {
+export interface PromptExpansion {
   add?: Partial<Record<TierId, RawAnswerSpec[]>>;
   /** Extra aliases attached to existing answers matched by lowercase display */
   aliases?: Record<string, string[]>;
@@ -889,28 +892,32 @@ const BANK_EXPANSIONS: Record<string, PromptExpansion> = {
   'cur-console': {
     aliases: {
       'Nintendo Switch': ['switch'],
-      'PlayStation 5': ['ps5'],
-      'PlayStation 4': ['ps4'],
-      'PlayStation 3': ['ps3'],
-      'PlayStation 2': ['ps2'],
-      PlayStation: ['ps1', 'psx'],
+      PS5: ['playstation 5', 'sony playstation 5'],
+      PS4: ['playstation 4', 'sony playstation 4'],
+      PS3: ['playstation 3', 'sony playstation 3'],
+      PS2: ['playstation 2', 'sony playstation 2'],
+      PlayStation: ['ps1', 'psx', 'playstation 1'],
+      'PS Vita': ['playstation vita', 'vita'],
       'Xbox Series X': ['xbox series s', 'series x', 'series s'],
       'Xbox 360': ['360'],
       'Nintendo 64': ['n64'],
-      'Super Nintendo': ['snes'],
-      'Nintendo Entertainment System': ['nes'],
+      'Super Nintendo': ['snes', 'super famicom'],
+      'Nintendo Entertainment System': ['nes', 'famicom'],
       'Game Boy': ['gameboy', 'gb'],
       'Game Boy Advance': ['gba'],
       'Nintendo DS': ['ds'],
       'Nintendo 3DS': ['3ds'],
+      'Game Gear': ['sega game gear'],
+      'Philips CD-i': ['cd-i', 'cdi'],
+      'Magnavox Odyssey': ['odyssey'],
     },
     add: {
       schooler: [
-        'PlayStation 5',
-        'PlayStation 4',
-        'PlayStation 3',
-        'PlayStation 2',
-        'Xbox Series X',
+        ['PlayStation 5', ['ps5']],
+        ['PlayStation 4', ['ps4']],
+        ['PlayStation 3', ['ps3']],
+        ['PlayStation 2', ['ps2']],
+        ['Xbox Series X', ['xbox series s', 'series x', 'series s']],
         'Xbox One',
         'Xbox 360',
         'Xbox',
@@ -920,12 +927,12 @@ const BANK_EXPANSIONS: Record<string, PromptExpansion> = {
         'Nintendo 3DS',
         'Game Boy Color',
         'Game Boy Advance',
-        'PSP',
-        'PlayStation Vita',
+        ['PSP', ['playstation portable']],
+        ['PlayStation Vita', ['ps vita', 'vita']],
         'Steam Deck',
-        'Sega Saturn',
-        'Sega Master System',
-        'Sega Game Gear',
+        ['Sega Saturn', ['saturn']],
+        ['Sega Master System', ['master system']],
+        ['Sega Game Gear', ['game gear']],
         'Atari 2600',
       ],
       rare: [
@@ -934,21 +941,45 @@ const BANK_EXPANSIONS: Record<string, PromptExpansion> = {
         'Atari Jaguar',
         'Atari Lynx',
         'Neo Geo',
-        'TurboGrafx-16',
-        'PC Engine',
+        ['TurboGrafx-16', ['turbografx', 'pc engine']],
         '3DO',
         'ColecoVision',
         'Intellivision',
-        'Odyssey',
-        'Magnavox Odyssey',
+        ['Magnavox Odyssey', ['odyssey']],
         'Virtual Boy',
         'Ouya',
         'Google Stadia',
-        'ROG Ally',
+        ['ASUS ROG Ally', ['rog ally']],
+        'Lenovo Legion Go',
         'Playdate',
         'WonderSwan',
         'N-Gage',
-        'CD-i',
+        ['Philips CD-i', ['cd-i', 'cdi']],
+        'Vectrex',
+        'Famicom',
+        'Super Famicom',
+        'Sega 32X',
+        'Sega CD',
+        'Game & Watch',
+        'Nintendo DSi',
+        'Nintendo 2DS',
+        'Game Boy Micro',
+        'Game Boy Pocket',
+        'Neo Geo Pocket',
+        'Gizmondo',
+        'Tapwave Zodiac',
+        'Fairchild Channel F',
+        'Bally Astrocade',
+        'Commodore 64GS',
+        'Amiga CD32',
+        'FM Towns Marty',
+        'PC-FX',
+        'Apple Pippin',
+        'Nuon',
+        'Analogue Pocket',
+        'Evercade',
+        'Nvidia Shield',
+        'PlayStation Portal',
       ],
     },
   },
@@ -1742,52 +1773,178 @@ function parseRaw(spec: RawAnswerSpec, tier: TierId): AnswerEntry {
   };
 }
 
-export function applyBankExpansions(prompts: PromptItem[]): PromptItem[] {
+function rankToTier(rank: number): TierId {
+  if (rank <= 1) return 'plankton';
+  if (rank <= 3) return 'schooler';
+  if (rank <= 6) return 'rare';
+  if (rank <= 8) return 'deepcut';
+  return 'krillion';
+}
+
+function buildAutoKnowledgeExpansions(): Record<string, PromptExpansion> {
+  const elemAdd: Partial<Record<TierId, RawAnswerSpec[]>> = {
+    plankton: [],
+    schooler: [],
+    rare: [],
+    deepcut: [],
+    krillion: [],
+  };
+  for (const el of ELEMENTS) {
+    const t = rankToTier(el.rank);
+    const aliases = [el.symbol.toLowerCase()];
+    if (el.name === 'Aluminum') aliases.push('aluminium');
+    if (el.name === 'Sulfur') aliases.push('sulphur');
+    if (el.name === 'Cesium') aliases.push('caesium');
+    (elemAdd[t] ??= []).push([el.name, aliases]);
+  }
+
+  const euroCapAdd: Partial<Record<TierId, RawAnswerSpec[]>> = {};
+  const nonEuroNaCapAdd: Partial<Record<TierId, RawAnswerSpec[]>> = {};
+  for (const cap of CAPITALS) {
+    const t = rankToTier(cap.rank);
+    const spec: RawAnswerSpec =
+      cap.aliases && cap.aliases.length > 0 ? [cap.name, cap.aliases] : cap.name;
+    if (cap.continent === 'Europe') {
+      (euroCapAdd[t] ??= []).push(spec);
+    } else if (cap.continent === 'Asia' || cap.continent === 'Africa' || cap.continent === 'Oceania') {
+      (nonEuroNaCapAdd[t] ??= []).push(spec);
+    }
+  }
+
+  return {
+    'cur-elements-common': { add: elemAdd },
+    'cur-euro-capital': { add: euroCapAdd },
+    'cur-noble-prize': { add: nonEuroNaCapAdd },
+  };
+}
+
+function toPromptExpansion(
+  raw: PromptExpansion | Partial<TierBuckets> | undefined,
+): PromptExpansion | null {
+  if (!raw) return null;
+  if ('add' in raw || 'aliases' in raw || 'reclassify' in raw) {
+    return raw as PromptExpansion;
+  }
+  return { add: raw as Partial<TierBuckets> };
+}
+
+export function applyBankExpansions(
+  prompts: PromptItem[],
+  extraExpansionSets: Array<Record<string, PromptExpansion | Partial<TierBuckets>>> = [],
+): PromptItem[] {
+  const autoExpansions = buildAutoKnowledgeExpansions();
+  const allSets: Array<Record<string, PromptExpansion | Partial<TierBuckets>>> = [
+    BANK_EXPANSIONS,
+    autoExpansions,
+    ...extraExpansionSets,
+  ];
+
   return prompts.map((p) => {
-    const exp = BANK_EXPANSIONS[p.id];
-    if (!exp) return p;
+    const matchedExps = allSets
+      .map((s) => toPromptExpansion(s[p.id]))
+      .filter((e): e is PromptExpansion => Boolean(e));
+    if (matchedExps.length === 0) return p;
 
-    const existingMap = new Map<string, AnswerEntry>();
-    const updated: AnswerEntry[] = p.answers.map((ans) => {
-      const next: AnswerEntry = {
-        ...ans,
-        ...(ans.aliases ? { aliases: [...ans.aliases] } : {}),
-      };
-      // Apply tier reclassifications
-      if (exp.reclassify && exp.reclassify[ans.display]) {
-        next.tier = exp.reclassify[ans.display];
-      }
-      // Merge extra aliases
-      const extraAliases = exp.aliases?.[ans.display];
-      if (extraAliases && extraAliases.length > 0) {
-        const merged = new Set([...(next.aliases ?? []), ...extraAliases]);
-        next.aliases = Array.from(merged);
-      }
-      existingMap.set(next.display.toLowerCase(), next);
-      return next;
-    });
+    const basePrompt: PromptItem = {
+      id: p.id,
+      text: p.text,
+      category: p.category,
+      source: p.source,
+      answers: p.answers,
+    };
 
-    if (exp.add) {
-      for (const [tier, specs] of Object.entries(exp.add) as Array<[TierId, RawAnswerSpec[]]>) {
-        if (!specs) continue;
-        for (const spec of specs) {
-          const entry = parseRaw(spec, tier);
-          const key = entry.display.toLowerCase();
-          const prev = existingMap.get(key);
-          if (prev) {
-            // Merge any new aliases into the existing entry without duplicating display
-            if (entry.aliases && entry.aliases.length > 0) {
-              const merged = new Set([...(prev.aliases ?? []), ...entry.aliases]);
-              prev.aliases = Array.from(merged);
+    Object.defineProperty(basePrompt, 'answers', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        const existingByNorm = new Map<string, AnswerEntry>();
+        const registerExisting = (entry: AnswerEntry) => {
+          const dispNorm = normalizeAnswer(entry.display);
+          if (dispNorm) existingByNorm.set(dispNorm, entry);
+          if (entry.aliases) {
+            for (const a of entry.aliases) {
+              const an = normalizeAnswer(a);
+              if (an && an.length >= 2 && !existingByNorm.has(an)) {
+                existingByNorm.set(an, entry);
+              }
             }
-          } else {
-            existingMap.set(key, entry);
-            updated.push(entry);
+          }
+        };
+
+        const updated: AnswerEntry[] = p.answers.map((ans) => {
+          const next: AnswerEntry = {
+            ...ans,
+            ...(ans.aliases ? { aliases: [...ans.aliases] } : {}),
+          };
+          for (const exp of matchedExps) {
+            if (exp.reclassify && exp.reclassify[ans.display]) {
+              next.tier = exp.reclassify[ans.display];
+            }
+            const extraAliases = exp.aliases?.[ans.display];
+            if (extraAliases && extraAliases.length > 0) {
+              const merged = new Set([...(next.aliases ?? []), ...extraAliases]);
+              next.aliases = Array.from(merged);
+            }
+          }
+          registerExisting(next);
+          return next;
+        });
+
+        for (const exp of matchedExps) {
+          if (!exp.add) continue;
+          for (const [tier, specs] of Object.entries(exp.add) as Array<[TierId, RawAnswerSpec[]]>) {
+            if (!specs) continue;
+            for (const spec of specs) {
+              const entry = parseRaw(spec, tier);
+              const normKey = normalizeAnswer(entry.display);
+              if (!normKey) continue;
+
+              // Match against existing display OR existing alias (prevents PS5 + PlayStation 5 duplicates)
+              let prev = existingByNorm.get(normKey);
+              if (!prev && entry.aliases) {
+                for (const a of entry.aliases) {
+                  const hit = existingByNorm.get(normalizeAnswer(a));
+                  if (hit) {
+                    prev = hit;
+                    break;
+                  }
+                }
+              }
+
+              if (prev) {
+                const newAliases = [
+                  ...(prev.aliases ?? []),
+                  ...(entry.aliases ?? []),
+                  ...(normalizeAnswer(prev.display) !== normKey ? [entry.display] : []),
+                ];
+                if (newAliases.length > 0) {
+                  const dedup = new Set<string>();
+                  const prevDispNorm = normalizeAnswer(prev.display);
+                  for (const al of newAliases) {
+                    if (normalizeAnswer(al) !== prevDispNorm) dedup.add(al);
+                  }
+                  prev.aliases = Array.from(dedup);
+                  registerExisting(prev);
+                }
+              } else {
+                registerExisting(entry);
+                updated.push(entry);
+              }
+            }
           }
         }
-      }
-    }
 
-    return { ...p, answers: updated };
+        // Self-replacing memoization: replace getter with materialized array property
+        Object.defineProperty(this, 'answers', {
+          value: updated,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+        return updated;
+      },
+    });
+
+    return basePrompt;
   });
 }

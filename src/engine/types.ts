@@ -6,7 +6,9 @@ export type TierId =
   | 'deepcut'
   | 'krillion';
 
-export type GameMode = 'endless' | 'marathon' | 'daily';
+export type GamePolarity = 'krilliad' | 'daillirk';
+
+export type GameMode = 'endless' | 'blitz' | 'marathon' | 'daily';
 
 export type GamePhase = 'intro' | 'preview' | 'answering' | 'feedback' | 'done';
 
@@ -34,6 +36,8 @@ export interface RoundResult {
   tier: TierId | null;
   score: number;
   quip?: string;
+  elapsedMs?: number;
+  wikiVerified?: boolean;
 }
 
 export type MatchOutcome =
@@ -70,18 +74,21 @@ export interface UserPreferences {
   reducedMotion: boolean;
   clearRejectedEntry: boolean;
   answerCorrections: boolean;
+  liveEncyclopedia: boolean;
   shareLink: boolean;
   muted: boolean;
   character: MascotId;
   unlockAllBuddies: boolean;
-  /** Optional Advanced: Kev /v1/systemone decision model */
+  /** Optional Advanced: AI / Kev decision model (OpenRouter/OpenAI/Gemini key or Kev server) */
   kevEnabled: boolean;
   kevEndpoint: string;
   kevApiKey: string;
+  kevModel: string;
 }
 
 export interface CompletedDive {
   id: string;
+  polarity?: GamePolarity;
   mode: GameMode;
   gameNumber: number;
   dateStr?: string;
@@ -98,4 +105,5 @@ export interface PlungePayload {
   points: number;
   newScore: number;
   sub: string;
+  polarity?: GamePolarity;
 }

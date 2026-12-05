@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
-import type { GameMode } from '../engine/types';
+import type { GameMode, GamePolarity } from '../engine/types';
 
 interface SiteMenuProps {
   open: boolean;
+  polarity: GamePolarity;
   currentMode: GameMode;
   onClose: () => void;
+  onSwitchPolarity: (polarity: GamePolarity) => void;
   onSelectMode: (mode: GameMode) => void;
   onNextEndlessNow: () => void;
   onOpenDiveLog: () => void;
@@ -15,8 +17,10 @@ interface SiteMenuProps {
 
 export function SiteMenu({
   open,
+  polarity,
   currentMode,
   onClose,
+  onSwitchPolarity,
   onSelectMode,
   onNextEndlessNow,
   onOpenDiveLog,
@@ -25,6 +29,7 @@ export function SiteMenu({
   onOpenSettings,
 }: SiteMenuProps) {
   const ref = useRef<HTMLDialogElement | null>(null);
+  const isDaillirk = polarity === 'daillirk';
 
   useEffect(() => {
     const dlg = ref.current;
@@ -36,7 +41,8 @@ export function SiteMenu({
   return (
     <dialog
       ref={ref}
-      className="kr-dialog"
+      className={`kr-dialog${isDaillirk ? ' daillirk' : ''}`}
+      data-polarity={polarity}
       aria-labelledby="kr-menu-title"
       onClose={onClose}
       onClick={(e) => {
@@ -46,7 +52,7 @@ export function SiteMenu({
       <div className="kr-dialog-panel">
         <div className="kr-dialog-head">
           <div>
-            <p className="kr-dialog-eyebrow">KRILLIAD</p>
+            <p className="kr-dialog-eyebrow">{isDaillirk ? 'DAILLIRK' : 'KRILLIAD'}</p>
             <h2 id="kr-menu-title" className="kr-dialog-title">
               Menu
             </h2>
@@ -61,8 +67,31 @@ export function SiteMenu({
           </button>
         </div>
 
+        <div className="ds-polarity-switch" role="group" aria-label="Game polarity">
+          <button
+            type="button"
+            className={`ds-polarity-btn${polarity === 'krilliad' ? ' active' : ''}`}
+            onClick={() => {
+              onClose();
+              onSwitchPolarity('krilliad');
+            }}
+          >
+            ↓ KRILLIAD
+          </button>
+          <button
+            type="button"
+            className={`ds-polarity-btn daillirk-opt${polarity === 'daillirk' ? ' active' : ''}`}
+            onClick={() => {
+              onClose();
+              onSwitchPolarity('daillirk');
+            }}
+          >
+            ↑ DAILLIRK
+          </button>
+        </div>
+
         <p className="fathom" style={{ margin: 0 }}>
-          <span>Dive in</span>
+          <span>{isDaillirk ? 'Rise up · pick the most obvious' : 'Dive in · find the deepest'}</span>
         </p>
 
         <nav className="kr-nav-list" aria-label="Main navigation">
@@ -76,7 +105,7 @@ export function SiteMenu({
             }}
           >
             <span aria-hidden="true">▶</span>
-            <span>Next Unlimited Dive</span>
+            <span>{isDaillirk ? 'Next Unlimited Ascent' : 'Next Unlimited Dive'}</span>
           </button>
 
           <button
@@ -88,7 +117,19 @@ export function SiteMenu({
             }}
           >
             <span aria-hidden="true">∞</span>
-            <span>Endless Dives</span>
+            <span>{isDaillirk ? 'Endless Ascents' : 'Endless Dives'}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`kr-nav-item${currentMode === 'blitz' ? ' active' : ''}`}
+            onClick={() => {
+              onClose();
+              onSelectMode('blitz');
+            }}
+          >
+            <span aria-hidden="true">⚡</span>
+            <span>{isDaillirk ? 'Blitz Rise (10s)' : 'Blitz Dive (10s)'}</span>
           </button>
 
           <button
@@ -100,7 +141,7 @@ export function SiteMenu({
             }}
           >
             <span aria-hidden="true">∞∞</span>
-            <span>Infinite Abyss (No Cap)</span>
+            <span>{isDaillirk ? 'Infinite Skyline (No Cap)' : 'Infinite Abyss (No Cap)'}</span>
           </button>
 
           <button
@@ -111,8 +152,8 @@ export function SiteMenu({
               onSelectMode('daily');
             }}
           >
-            <span aria-hidden="true">↓</span>
-            <span>Daily Dive</span>
+            <span aria-hidden="true">{isDaillirk ? '↑' : '↓'}</span>
+            <span>{isDaillirk ? 'Daily Ascent' : 'Daily Dive'}</span>
           </button>
 
           <button
@@ -136,7 +177,7 @@ export function SiteMenu({
             }}
           >
             <span aria-hidden="true">⟲</span>
-            <span>Dive Log &amp; Archive</span>
+            <span>{isDaillirk ? 'Ascent Log & Archive' : 'Dive Log & Archive'}</span>
           </button>
 
           <button
@@ -174,7 +215,7 @@ export function SiteMenu({
             justifyContent: 'space-between',
           }}
         >
-          <span>one in a krilliad.</span>
+          <span>{isDaillirk ? 'basic to the stratosphere.' : 'one in a krilliad.'}</span>
           <span>100% free &amp; ad-free</span>
         </div>
       </div>

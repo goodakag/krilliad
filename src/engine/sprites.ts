@@ -628,8 +628,105 @@ const CLOUD_SHAPES: readonly PixelGrid[] = [
   ],
 ];
 
+const CLOUD_BANKS = [
+  { xRatio: 0.16, yOff: -380, shape: 1, speed: 1.8, alpha: 0.85, pxScale: 1 },
+  { xRatio: 0.72, yOff: -355, shape: 2, speed: 1.5, alpha: 0.8, pxScale: 1 },
+  { xRatio: 0.08, yOff: -245, shape: 0, speed: 3.1, alpha: 0.94, pxScale: 1.15 },
+  { xRatio: 0.42, yOff: -185, shape: 1, speed: 2.3, alpha: 0.92, pxScale: 1 },
+  { xRatio: 0.61, yOff: -260, shape: 2, speed: 2.8, alpha: 0.9, pxScale: 1 },
+  { xRatio: 0.88, yOff: -160, shape: 2, speed: 2.0, alpha: 0.88, pxScale: 0.95 },
+] as const;
+
+const SUNBEAM_RAYS = [0.16, 0.34, 0.56, 0.78] as const;
+
+const KELP_STALKS = [
+  { side: 0, offset: 18, baseD: 430, topD: 95, step: 16, width: 10 },
+  { side: 0, offset: 48, baseD: 450, topD: 155, step: 18, width: 9 },
+  { side: 1, offset: 22, baseD: 440, topD: 110, step: 16, width: 10 },
+  { side: 1, offset: 54, baseD: 460, topD: 195, step: 18, width: 9 },
+] as const;
+
 const cloudStampCache = new Map<string, HTMLCanvasElement>();
 const sunStampCache = new Map<number, HTMLCanvasElement>();
+const wildlifeStampCache = new Map<string, HTMLCanvasElement>();
+
+function buildPixelStamp(
+  cacheKey: string,
+  grid: PixelGrid,
+  palette: Record<string, string>,
+  px: number,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const hit = wildlifeStampCache.get(cacheKey);
+  if (hit) return hit;
+  const canvas = document.createElement('canvas');
+  canvas.width = grid[0].length * px;
+  canvas.height = grid.length * px;
+  const c = canvas.getContext('2d');
+  if (c) {
+    c.imageSmoothingEnabled = false;
+    for (let r = 0; r < grid.length; r++) {
+      const row = grid[r];
+      for (let col = 0; col < row.length; col++) {
+        const fill = palette[row[col]];
+        if (!fill) continue;
+        c.fillStyle = fill;
+        c.fillRect(col * px, r * px, px, px);
+      }
+    }
+  }
+  wildlifeStampCache.set(cacheKey, canvas);
+  return canvas;
+}
+
+const MANTA_GRID: PixelGrid = [
+  '........oo........',
+  '.......oDDo.......',
+  '....ooooDDoooo....',
+  '..ooDDDDDDDDDDoo..',
+  'ooDDDDDDDDDDDDDDoo',
+  '..ooDDDDDDDDDDoo..',
+  '....ooooDDoooo....',
+  '.......oDDo.......',
+  '........oo........',
+  '........o.........',
+  '........o.........',
+];
+
+const JELLY_GRID: PixelGrid = [
+  '...oooooo...',
+  '..oGGGGGGoo.',
+  '.oGCCCCCCGG.',
+  '.oCCCCCCCCo.',
+  '..oCCooCCo..',
+  '...C.C.C.C..',
+  '..C..C..C...',
+  '...C..C..C..',
+];
+
+const BALLOON_GRID: PixelGrid = [
+  '....oooooo....',
+  '..ooRRRRRRoo..',
+  '.oRRYYYYYYRRo.',
+  '.oRRYYYYYYRRo.',
+  '.oRROOOOOORRo.',
+  '..oOOOOOOOOo..',
+  '...ooOOOOoo...',
+  '....oBBBBoo...',
+  '.....o..o.....',
+  '.....oooo.....',
+  '.....oKKo.....',
+];
+
+const SATELLITE_GRID: PixelGrid = [
+  'BBBB..oooo..BBBB',
+  'BSSB.oCCCCo.BSSB',
+  'BBBBooCCCCooBBBB',
+  'BSSB.oCCCCo.BSSB',
+  'BBBB..oooo..BBBB',
+  '.......oo.......',
+  '.......GG.......',
+];
 
 function getCloudStamp(shapeIdx: number, px: number): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
@@ -761,19 +858,8 @@ export function drawPixelSkyAndBoat(
   }
 
   // Multi-layer stepped pixel cloud banks scrolling smoothly across the sky
-  const cloudBanks = [
-    // Upper sky clouds (slower, slightly more translucent)
-    { xRatio: 0.16, yOff: -380, shape: 1, speed: 1.8, alpha: 0.85, pxScale: 1 },
-    { xRatio: 0.72, yOff: -355, shape: 2, speed: 1.5, alpha: 0.8, pxScale: 1 },
-    // Lower sky clouds (Krillion horizon bank)
-    { xRatio: 0.08, yOff: -245, shape: 0, speed: 3.1, alpha: 0.94, pxScale: 1.15 },
-    { xRatio: 0.42, yOff: -185, shape: 1, speed: 2.3, alpha: 0.92, pxScale: 1 },
-    { xRatio: 0.61, yOff: -260, shape: 2, speed: 2.8, alpha: 0.9, pxScale: 1 },
-    { xRatio: 0.88, yOff: -160, shape: 2, speed: 2.0, alpha: 0.88, pxScale: 0.95 },
-  ];
-
   const wrapW = width + 240;
-  for (const c of cloudBanks) {
+  for (const c of CLOUD_BANKS) {
     const cx = ((width * c.xRatio + time * c.speed) % wrapW) - 120;
     const cy = surfaceY + c.yOff * (width < 520 ? 0.82 : 1);
     if (cy > surfaceY - 12 || cy + 80 < topY) continue;
@@ -854,9 +940,8 @@ export function drawParallaxRidges(
     const rayTop = Math.max(-20, topStart + 28);
     const rayBot = Math.min(height + 40, ey(360));
     if (rayBot > rayTop + 20) {
-      const rays = [0.16, 0.34, 0.56, 0.78];
-      for (let i = 0; i < rays.length; i++) {
-        const rx = width * rays[i] + Math.sin(swayT * 0.35 + i * 1.7) * 14;
+      for (let i = 0; i < SUNBEAM_RAYS.length; i++) {
+        const rx = width * SUNBEAM_RAYS[i] + Math.sin(swayT * 0.35 + i * 1.7) * 14;
         const spread = width < 600 ? 46 : 80;
         const skew = (i < 2 ? -1 : 1) * (width < 600 ? 34 : 72);
         const rayGrad = ctx.createLinearGradient(rx, rayTop, rx + skew, rayBot);
@@ -876,15 +961,9 @@ export function drawParallaxRidges(
     }
 
     // Stepped pixel kelp stalks & coral outcrops along left and right shallow margins
-    const kelpStalks = [
-      { side: 0, offset: 18, baseD: 430, topD: 95, step: 16, width: 10 },
-      { side: 0, offset: 48, baseD: 450, topD: 155, step: 18, width: 9 },
-      { side: 1, offset: 22, baseD: 440, topD: 110, step: 16, width: 10 },
-      { side: 1, offset: 54, baseD: 460, topD: 195, step: 18, width: 9 },
-    ];
     ctx.fillStyle = 'rgba(10, 28, 52, 0.62)';
-    for (let k = 0; k < kelpStalks.length; k++) {
-      const ks = kelpStalks[k];
+    for (let k = 0; k < KELP_STALKS.length; k++) {
+      const ks = KELP_STALKS[k];
       const yTop = ey(ks.topD);
       const yBot = ey(ks.baseD);
       if (yBot < -40 || yTop > height + 40) continue;
@@ -912,10 +991,21 @@ export function drawParallaxRidges(
         ctx.fillStyle = 'rgba(10, 28, 52, 0.62)';
       }
     }
+
+    // Gliding pixel manta ray silhouette in lower sunlit zone (210m–350m)
+    const mantaY = ey(265);
+    if (mantaY > -60 && mantaY < height + 60) {
+      const mantaStamp = buildPixelStamp('manta', MANTA_GRID, { o: 'rgba(4,12,26,0.38)', D: 'rgba(7,22,44,0.52)' }, 3);
+      if (mantaStamp) {
+        const mxPos = ((swayT * 22 + 120) % (width + 180)) - 90;
+        const myPos = mantaY + Math.sin(swayT * 0.9) * 14;
+        ctx.drawImage(mantaStamp, Math.round(mxPos), Math.round(myPos));
+      }
+    }
     ctx.restore();
   }
 
-  // 2) TWILIGHT SPIRES ZONE (480m – 2620m): Pixel-stepped craggy spires & sea tendrils
+  // 2) TWILIGHT SPIRES ZONE (480m – 2620m): Pixel-stepped craggy spires & drifting neon jellyfish
   const midTop = ey(480);
   const midBot = ey(2650);
   if (midBot > -80 && midTop < height + 80) {
@@ -940,6 +1030,31 @@ export function drawParallaxRidges(
           ctx.fillRect(width - spire, y, spire, blockH + 1);
         }
       }
+    }
+
+    // Pulsing bioluminescent pixel jellyfish silhouettes
+    const cyanJelly = buildPixelStamp(
+      'jelly-cyan',
+      JELLY_GRID,
+      { o: 'rgba(20,90,120,0.45)', G: 'rgba(130,245,255,0.7)', C: 'rgba(77,227,255,0.45)' },
+      3,
+    );
+    const pinkJelly = buildPixelStamp(
+      'jelly-pink',
+      JELLY_GRID,
+      { o: 'rgba(110,25,65,0.45)', G: 'rgba(255,180,210,0.7)', C: 'rgba(255,93,143,0.45)' },
+      3,
+    );
+    if (cyanJelly && pinkJelly) {
+      for (let j = 0; j < 4; j++) {
+        const jd = 680 + j * 420;
+        const jy = ey(jd) + Math.sin(swayT * 1.2 + j * 1.9) * 16;
+        if (jy < -60 || jy > height + 60) continue;
+        const jx = width * (0.14 + ((j * 0.23) % 0.72)) + Math.cos(swayT * 0.5 + j) * 12;
+        ctx.globalAlpha = 0.52 + 0.25 * Math.sin(swayT * 2.1 + j);
+        ctx.drawImage(j % 2 === 0 ? cyanJelly : pinkJelly, Math.round(jx), Math.round(jy));
+      }
+      ctx.globalAlpha = 1;
     }
     ctx.restore();
   }
@@ -1035,5 +1150,109 @@ export function drawParallaxRidges(
       ctx.fillRect(x + 2, fy + h - Math.round(fh * 0.35), 8, 4);
     }
     ctx.restore();
+  }
+}
+
+// ============================================================================
+// DAILLIRK UPWARD SKY / STRATOSPHERE / AURORA / ORBIT WORLD
+// ============================================================================
+
+export function drawDaillirkSkyWorld(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  cameraAltitude: number,
+  ey: (alt: number) => number,
+  time = 0,
+  reducedMotion = false,
+): void {
+  const swayT = reducedMotion ? 0 : time;
+
+  // 1) Cumulus & sunset cloud deck (320m – 1,350m)
+  const cloudAlts = [340, 560, 860, 1180];
+  for (let i = 0; i < cloudAlts.length; i++) {
+    const cy = ey(cloudAlts[i]);
+    if (cy < -90 || cy > height + 90) continue;
+    const cx = ((width * (0.14 + i * 0.22) + swayT * (4 + i * 1.2)) % (width + 240)) - 120;
+    drawPixelCloud(ctx, cx, cy, i % CLOUD_SHAPES.length, width < 520 ? 3 : 4, Math.max(0.35, 0.88 - i * 0.14));
+  }
+
+  // 2) Hot-air balloon slowly crossing the cloud deck (720m)
+  const balY = ey(740);
+  if (balY > -90 && balY < height + 90) {
+    const stamp = buildPixelStamp(
+      'balloon',
+      BALLOON_GRID,
+      {
+        o: '#22142e',
+        R: '#ff5d8f',
+        Y: '#ffd166',
+        O: '#ff9f43',
+        B: '#4de3ff',
+        K: '#593b25',
+      },
+      3,
+    );
+    if (stamp) {
+      const bx = width * 0.78 + Math.sin(swayT * 0.28) * 28;
+      ctx.drawImage(stamp, Math.round(bx), Math.round(balY + Math.sin(swayT * 1.1) * 6));
+    }
+  }
+
+  // 3) High-altitude twilight & space starfield (1,300m+)
+  if (cameraAltitude > 900) {
+    const starVis = Math.min(1, (cameraAltitude - 900) / 1400);
+    ctx.save();
+    for (let i = 0; i < 36; i++) {
+      const sx = ((Math.sin(i * 19.31) * 0.5 + 0.5) * width) | 0;
+      const bandBase = 1300 + (i % 12) * 520 + (i % 5) * 95;
+      const sy = ey(bandBase);
+      if (sy < -10 || sy > height + 10) continue;
+      const tw = 0.35 + 0.65 * Math.abs(Math.sin(swayT * (1.2 + (i % 4) * 0.5) + i));
+      ctx.fillStyle = i % 5 === 0
+        ? `rgba(255, 209, 102, ${(starVis * tw).toFixed(2)})`
+        : i % 3 === 0
+          ? `rgba(116, 240, 232, ${(starVis * tw).toFixed(2)})`
+          : `rgba(232, 241, 255, ${(starVis * tw).toFixed(2)})`;
+      const sz = i % 7 === 0 ? 3 : 2;
+      ctx.fillRect(sx, Math.round(sy), sz, sz);
+    }
+    ctx.restore();
+  }
+
+  // 4) Shimmering pixel Aurora Borealis curtains (3,200m – 5,400m)
+  const aurBot = ey(3200);
+  const aurTop = ey(5400);
+  if (aurTop < height + 120 && aurBot > -120) {
+    ctx.save();
+    const stepW = 14;
+    for (let x = 0; x < width; x += stepW) {
+      const wave = Math.sin(x * 0.014 + swayT * 0.9) * 38 + Math.cos(x * 0.029 - swayT * 0.6) * 20;
+      const baseAlt = 4250 + wave * 3.5;
+      const ay = ey(baseAlt);
+      if (ay < -160 || ay > height + 160) continue;
+      const colH = 110 + Math.round(Math.sin(x * 0.02 + swayT) * 32);
+      const alpha = 0.09 + 0.07 * Math.sin(x * 0.03 + swayT * 1.5);
+      ctx.fillStyle = (Math.floor(x / stepW) % 3 === 0)
+        ? `rgba(255, 93, 143, ${alpha.toFixed(3)})`
+        : `rgba(77, 227, 255, ${alpha.toFixed(3)})`;
+      ctx.fillRect(x, Math.round(ay - colH / 2), stepW - 2, colH);
+    }
+    ctx.restore();
+  }
+
+  // 5) Orbiting pixel satellite + glowing Karman-line moon (5,800m+)
+  const satY = ey(6200);
+  if (satY > -80 && satY < height + 80) {
+    const sat = buildPixelStamp(
+      'satellite',
+      SATELLITE_GRID,
+      { o: '#1b3050', B: '#3468ad', S: '#4de3ff', C: '#c8daf5', G: '#ffd166' },
+      3,
+    );
+    if (sat) {
+      const sx = ((swayT * 28 + 80) % (width + 160)) - 80;
+      ctx.drawImage(sat, Math.round(sx), Math.round(satY + Math.sin(swayT) * 8));
+    }
   }
 }

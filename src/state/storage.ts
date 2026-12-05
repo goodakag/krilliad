@@ -1,11 +1,14 @@
 import { getMascotCharacter } from '../engine/tiers';
-import type { CompletedDive, MascotId, UserPreferences } from '../engine/types';
+import type { CompletedDive, GamePolarity, MascotId, UserPreferences } from '../engine/types';
 
 const PREFS_KEY = 'krilliad:prefs:v1';
-const ENDLESS_KEY = 'krilliad:endless:v1';
-const DAILY_KEY = 'krilliad:daily:v1';
-const MARATHON_KEY = 'krilliad:marathon:v1';
+const POLARITY_KEY = 'krilliad:polarity:v1';
 const SEEN_KEY = 'krilliad:seen:v1';
+
+function keyFor(polarity: GamePolarity, kind: 'endless' | 'daily' | 'marathon' | 'blitz'): string {
+  const prefix = polarity === 'daillirk' ? 'daillirk' : 'krilliad';
+  return `${prefix}:${kind}:v1`;
+}
 
 export const DEFAULT_PREFS: UserPreferences = {
   colorblindMode: false,
@@ -13,6 +16,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   reducedMotion: false,
   clearRejectedEntry: false,
   answerCorrections: false,
+  liveEncyclopedia: true,
   shareLink: false,
   muted: false,
   character: 'krill',
@@ -20,12 +24,19 @@ export const DEFAULT_PREFS: UserPreferences = {
   kevEnabled: false,
   kevEndpoint: '',
   kevApiKey: '',
+  kevModel: '',
 };
 
 export interface MarathonRecords {
   bestDepth: number;
   bestScore: number;
   bestRounds: number;
+  runs: CompletedDive[];
+}
+
+export interface BlitzRecords {
+  bestScore: number;
+  bestDepth: number;
   runs: CompletedDive[];
 }
 
@@ -47,15 +58,40 @@ function safeWrite(key: string, value: unknown): void {
   }
 }
 
+export function loadInitialPolarity(): GamePolarity {
+  if (typeof window !== 'undefined') {
+    try {
+      const q = new URLSearchParams(window.location.search).get('game')?.toLowerCase();
+      if (q === 'daillirk') return 'daillirk';
+      if (q === 'krilliad' || q === 'krillion') return 'krilliad';
+      if (window.location.hash.toLowerCase().includes('daillirk')) return 'daillirk';
+    } catch {
+      // ignore URL parsing errors
+    }
+  }
+  const saved = safeRead<string>(POLARITY_KEY, 'krilliad');
+  return saved === 'daillirk' ? 'daillirk' : 'krilliad';
+}
+
+export function savePolarity(polarity: GamePolarity): void {
+  safeWrite(POLARITY_KEY, polarity);
+}
+
 export function loadPreferences(): UserPreferences {
   const saved = safeRead<Partial<UserPreferences>>(PREFS_KEY, {});
   const merged = { ...DEFAULT_PREFS, ...saved };
   if (typeof window !== 'undefined') {
     try {
-      const kevParam = new URLSearchParams(window.location.search).get('kev');
+      const params = new URLSearchParams(window.location.search);
+      const kevParam = params.get('kev');
+      const keyParam = params.get('kevKey') || params.get('openrouter');
       if (kevParam && /^https?:\/\//i.test(kevParam.trim())) {
         merged.kevEnabled = true;
         merged.kevEndpoint = kevParam.trim();
+      }
+      if (keyParam && keyParam.trim()) {
+        merged.kevEnabled = true;
+        merged.kevApiKey = keyParam.trim();
       }
     } catch {
       // ignore URL parsing errors
@@ -74,38 +110,44 @@ export function applyDocumentPreferences(prefs: UserPreferences): void {
   document.documentElement.classList.toggle('colorblind', prefs.colorblindMode);
 }
 
-export function loadEndlessHistory(): Record<number, CompletedDive> {
-  return safeRead<Record<number, CompletedDive>>(ENDLESS_KEY, {});
+export function loadEndlessHistory(polarity: GamePolarity = 'krilliad'): Record<number, CompletedDive> {
+  return safeRead<Record<number, CompletedDive>>(keyFor(polarity, 'endless'), {});
 }
 
-export function saveEndlessDive(dive: CompletedDive): Record<number, CompletedDive> {
-  const history = loadEndlessHistory();
+export function saveEndlessDive(
+  dive: CompletedDive,
+  polarity: GamePolarity = dive.polarity ?? 'krilliad',
+): Record<number, CompletedDive> {
+  const history = loadEndlessHistory(polarity);
   const prev = history[dive.gameNumber];
   if (!prev || dive.score >= prev.score) {
-    history[dive.gameNumber] = dive;
+    history[dive.gameNumber] = { ...dive, polarity };
   }
-  safeWrite(ENDLESS_KEY, history);
+  safeWrite(keyFor(polarity, 'endless'), history);
   return history;
 }
 
-export function loadDailyHistory(): Record<string, CompletedDive> {
-  return safeRead<Record<string, CompletedDive>>(DAILY_KEY, {});
+export function loadDailyHistory(polarity: GamePolarity = 'krilliad'): Record<string, CompletedDive> {
+  return safeRead<Record<string, CompletedDive>>(keyFor(polarity, 'daily'), {});
 }
 
-export function saveDailyDive(dive: CompletedDive): Record<string, CompletedDive> {
-  const history = loadDailyHistory();
+export function saveDailyDive(
+  dive: CompletedDive,
+  polarity: GamePolarity = dive.polarity ?? 'krilliad',
+): Record<string, CompletedDive> {
+  const history = loadDailyHistory(polarity);
   if (dive.dateStr) {
     const prev = history[dive.dateStr];
     if (!prev || dive.score >= prev.score) {
-      history[dive.dateStr] = dive;
+      history[dive.dateStr] = { ...dive, polarity };
     }
-    safeWrite(DAILY_KEY, history);
+    safeWrite(keyFor(polarity, 'daily'), history);
   }
   return history;
 }
 
-export function loadMarathonRecords(): MarathonRecords {
-  return safeRead<MarathonRecords>(MARATHON_KEY, {
+export function loadMarathonRecords(polarity: GamePolarity = 'krilliad'): MarathonRecords {
+  return safeRead<MarathonRecords>(keyFor(polarity, 'marathon'), {
     bestDepth: 0,
     bestScore: 0,
     bestRounds: 0,
@@ -113,15 +155,40 @@ export function loadMarathonRecords(): MarathonRecords {
   });
 }
 
-export function saveMarathonRun(dive: CompletedDive): MarathonRecords {
-  const rec = loadMarathonRecords();
+export function saveMarathonRun(
+  dive: CompletedDive,
+  polarity: GamePolarity = dive.polarity ?? 'krilliad',
+): MarathonRecords {
+  const rec = loadMarathonRecords(polarity);
   const next: MarathonRecords = {
     bestDepth: Math.max(rec.bestDepth, dive.depth),
     bestScore: Math.max(rec.bestScore, dive.score),
     bestRounds: Math.max(rec.bestRounds, dive.rounds),
-    runs: [dive, ...rec.runs].slice(0, 20),
+    runs: [{ ...dive, polarity }, ...rec.runs].slice(0, 20),
   };
-  safeWrite(MARATHON_KEY, next);
+  safeWrite(keyFor(polarity, 'marathon'), next);
+  return next;
+}
+
+export function loadBlitzRecords(polarity: GamePolarity = 'krilliad'): BlitzRecords {
+  return safeRead<BlitzRecords>(keyFor(polarity, 'blitz'), {
+    bestScore: 0,
+    bestDepth: 0,
+    runs: [],
+  });
+}
+
+export function saveBlitzRun(
+  dive: CompletedDive,
+  polarity: GamePolarity = dive.polarity ?? 'krilliad',
+): BlitzRecords {
+  const rec = loadBlitzRecords(polarity);
+  const next: BlitzRecords = {
+    bestScore: Math.max(rec.bestScore, dive.score),
+    bestDepth: Math.max(rec.bestDepth, dive.depth),
+    runs: [{ ...dive, polarity }, ...rec.runs].slice(0, 20),
+  };
+  safeWrite(keyFor(polarity, 'blitz'), next);
   return next;
 }
 
@@ -148,8 +215,31 @@ export function getTotalCompletedDives(
   endless: Record<number, CompletedDive>,
   daily: Record<string, CompletedDive>,
   marathon: MarathonRecords,
+  blitz: BlitzRecords = { bestScore: 0, bestDepth: 0, runs: [] },
 ): number {
-  return Object.keys(endless).length + Object.keys(daily).length + marathon.runs.length;
+  return (
+    Object.keys(endless).length +
+    Object.keys(daily).length +
+    marathon.runs.length +
+    blitz.runs.length
+  );
+}
+
+export function getTotalCompletedDivesAllPolarities(): number {
+  return (
+    getTotalCompletedDives(
+      loadEndlessHistory('krilliad'),
+      loadDailyHistory('krilliad'),
+      loadMarathonRecords('krilliad'),
+      loadBlitzRecords('krilliad'),
+    ) +
+    getTotalCompletedDives(
+      loadEndlessHistory('daillirk'),
+      loadDailyHistory('daillirk'),
+      loadMarathonRecords('daillirk'),
+      loadBlitzRecords('daillirk'),
+    )
+  );
 }
 
 export function isBuddyUnlocked(
@@ -164,9 +254,11 @@ export function isBuddyUnlocked(
 
 export function resetAllProgress(): void {
   try {
-    window.localStorage.removeItem(ENDLESS_KEY);
-    window.localStorage.removeItem(DAILY_KEY);
-    window.localStorage.removeItem(MARATHON_KEY);
+    for (const pol of ['krilliad', 'daillirk'] as const) {
+      for (const kind of ['endless', 'daily', 'marathon', 'blitz'] as const) {
+        window.localStorage.removeItem(keyFor(pol, kind));
+      }
+    }
     window.localStorage.removeItem(SEEN_KEY);
   } catch {
     // ignore

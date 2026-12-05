@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ANSWER_MS, MAX_ANSWER_LENGTH } from '../engine/tiers';
 
 export interface CorrectionState {
@@ -8,11 +8,16 @@ export interface CorrectionState {
 
 interface InputDockProps {
   value: string;
-  remainingMs: number;
+  endsAt?: number | null;
+  remainingMs?: number;
+  paused?: boolean;
+  totalMs?: number;
+  submitLabel?: string;
   correction: CorrectionState | null;
   rejectMsg: string | null;
   rejectSeq: number;
   submitting: boolean;
+  scanning?: boolean;
   disabled?: boolean;
   onChange: (next: string) => void;
   onTypeFx: (x: number, y: number) => void;
@@ -23,11 +28,16 @@ interface InputDockProps {
 
 export function InputDock({
   value,
+  endsAt = null,
   remainingMs,
+  paused = false,
+  totalMs = ANSWER_MS,
+  submitLabel = 'DIVE',
   correction,
   rejectMsg,
   rejectSeq,
   submitting,
+  scanning = false,
   disabled,
   onChange,
   onTypeFx,
@@ -36,13 +46,82 @@ export function InputDock({
   onDismissCorrection,
 }: InputDockProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const secondsLeft = Math.max(0, Math.ceil(remainingMs / 1000));
-  const isHot = remainingMs <= 3050;
-  const fuseScale = Math.max(0, Math.min(1, remainingMs / ANSWER_MS));
+  const fuseFillRef = useRef<HTMLDivElement | null>(null);
+  const inputRectRef = useRef<DOMRect | null>(null);
+
+  const hotThreshold = Math.min(3050, totalMs * 0.35);
+  const initialMs =
+    endsAt != null ? Math.max(0, endsAt - Date.now()) : (remainingMs ?? totalMs);
+
+  const [secondsLeft, setSecondsLeft] = useState<number>(() =>
+    Math.max(0, Math.ceil(initialMs / 1000)),
+  );
+  const [isHot, setIsHot] = useState<boolean>(() => initialMs <= hotThreshold);
+
+  const getCachedRect = (): DOMRect | null => {
+    if (inputRectRef.current) return inputRectRef.current;
+    const rect = inputRef.current?.getBoundingClientRect() ?? null;
+    inputRectRef.current = rect;
+    return rect;
+  };
+
+  // Cache input bounding rect on resize/orientation so per-keystroke onChange never forces layout reflow.
+  useEffect(() => {
+    const invalidate = () => {
+      inputRectRef.current = null;
+    };
+    window.addEventListener('resize', invalidate, { passive: true });
+    window.visualViewport?.addEventListener('resize', invalidate);
+    return () => {
+      window.removeEventListener('resize', invalidate);
+      window.visualViewport?.removeEventListener('resize', invalidate);
+    };
+  }, []);
+
+  // Drive fuse bar smoothly at 60fps directly on DOM style without triggering React re-renders,
+  // and update React state only at 1Hz when secondsLeft or hot state changes.
+  useEffect(() => {
+    if (endsAt == null) {
+      const ms = remainingMs ?? totalMs;
+      const secs = Math.max(0, Math.ceil(ms / 1000));
+      const hot = ms <= hotThreshold;
+      setSecondsLeft((prev) => (prev === secs ? prev : secs));
+      setIsHot((prev) => (prev === hot ? prev : hot));
+      if (fuseFillRef.current) {
+        const scale = Math.max(0, Math.min(1, ms / Math.max(1, totalMs)));
+        fuseFillRef.current.style.transform = `scaleX(${scale})`;
+      }
+      return;
+    }
+
+    let rafId = 0;
+    const tick = () => {
+      const ms = paused ? remainingMs ?? Math.max(0, endsAt - Date.now()) : Math.max(0, endsAt - Date.now());
+      const scale = Math.max(0, Math.min(1, ms / Math.max(1, totalMs)));
+      if (fuseFillRef.current) {
+        fuseFillRef.current.style.transform = `scaleX(${scale})`;
+      }
+      const secs = Math.max(0, Math.ceil(ms / 1000));
+      const hot = ms <= hotThreshold;
+      setSecondsLeft((prev) => (prev === secs ? prev : secs));
+      setIsHot((prev) => (prev === hot ? prev : hot));
+      if (!paused && ms > 0) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    tick();
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [endsAt, paused, remainingMs, totalMs, hotThreshold]);
 
   useEffect(() => {
     const id = window.setTimeout(() => {
-      if (!disabled) inputRef.current?.focus();
+      if (!disabled) {
+        inputRef.current?.focus();
+        inputRectRef.current = inputRef.current?.getBoundingClientRect() ?? null;
+      }
     }, 60);
     return () => clearTimeout(id);
   }, [disabled]);
@@ -55,6 +134,7 @@ export function InputDock({
       if (el) {
         el.focus();
         el.select();
+        inputRectRef.current = el.getBoundingClientRect();
       }
     }
   }, [correction, disabled]);
@@ -75,10 +155,11 @@ export function InputDock({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               if (disabled || submitting) return;
+              const rect = inputRef.current?.getBoundingClientRect() ?? getCachedRect();
               if (onConfirmCorrection) {
-                onConfirmCorrection(inputRef.current?.getBoundingClientRect() ?? null);
+                onConfirmCorrection(rect);
               } else {
-                onSubmit(inputRef.current?.getBoundingClientRect() ?? null);
+                onSubmit(rect);
               }
             }}
           >
@@ -98,7 +179,13 @@ export function InputDock({
         </div>
       )}
 
-      {rejectMsg && (
+      {scanning && (
+        <div className="ds-scanning-pill ds-px" role="status" aria-live="polite">
+          ✦ SCANNING…
+        </div>
+      )}
+
+      {rejectMsg && !scanning && (
         <div key={rejectSeq} className="ds-reject ds-reject-shake" aria-live="polite">
           {rejectMsg}
         </div>
@@ -109,7 +196,7 @@ export function InputDock({
         onSubmit={(e) => {
           e.preventDefault();
           if (disabled || submitting || !value.trim()) return;
-          onSubmit(inputRef.current?.getBoundingClientRect() ?? null);
+          onSubmit(inputRef.current?.getBoundingClientRect() ?? getCachedRect());
         }}
       >
         <div className="ds-dock-inner">
@@ -134,6 +221,9 @@ export function InputDock({
               enterKeyHint="send"
               maxLength={MAX_ANSWER_LENGTH}
               aria-label="Your answer"
+              onFocus={() => {
+                inputRectRef.current = inputRef.current?.getBoundingClientRect() ?? null;
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Escape' && correction) {
                   e.preventDefault();
@@ -143,7 +233,7 @@ export function InputDock({
               onChange={(e) => {
                 const next = e.target.value;
                 onChange(next);
-                const rect = inputRef.current?.getBoundingClientRect();
+                const rect = getCachedRect();
                 if (rect) {
                   const x = rect.left + 14 + Math.min(11 * next.length, rect.width - 28);
                   onTypeFx(x, rect.top);
@@ -151,7 +241,7 @@ export function InputDock({
               }}
             />
             <div className="ds-fuse">
-              <div className="ds-fuse-fill" style={{ transform: `scaleX(${fuseScale})` }} />
+              <div ref={fuseFillRef} className="ds-fuse-fill" />
             </div>
           </div>
 
@@ -161,7 +251,7 @@ export function InputDock({
             className="ds-dive-btn"
             onMouseDown={(e) => e.preventDefault()}
           >
-            {submitting ? '…' : 'DIVE'}
+            {scanning ? '···' : submitting ? '…' : submitLabel}
           </button>
         </div>
       </form>
