@@ -1566,3 +1566,52 @@ export async function verifyWithEncyclopedia(
     }
   }
 }
+
+/**
+ * Speculative verification: start (or join) a background encyclopedia lookup while
+ * the player is still typing, so pressing Enter rarely has to wait on the network.
+ */
+export function prefetchEncyclopedia(prompt: PromptItem, rawInput: string): void {
+  void verifyWithEncyclopedia(prompt, rawInput, 4500).catch(() => null);
+}
+
+export type EncyclopediaPeek =
+  | { state: 'done'; outcome: MatchOutcome | null }
+  | { state: 'pending'; promise: Promise<MatchOutcome | null> }
+  | { state: 'none' };
+
+/** Look at what the speculative lookup already knows without starting anything new. */
+export function peekEncyclopedia(prompt: PromptItem, rawInput: string): EncyclopediaPeek {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return { state: 'none' };
+  const norm = stripArticle(normalizeAnswer(trimmed));
+  const key = `${prompt.id}::${norm}`;
+  if (cache.has(key)) return { state: 'done', outcome: cache.get(key) ?? null };
+  const flight = inFlight.get(key);
+  if (flight) return { state: 'pending', promise: flight };
+  return { state: 'none' };
+}
+
+/**
+ * Resolve an encyclopedia verdict for a submit, never blocking longer than `maxWaitMs`.
+ * Joins any in-flight speculative lookup instead of starting a duplicate.
+ */
+export async function verifyForSubmit(
+  prompt: PromptItem,
+  rawInput: string,
+  maxWaitMs: number,
+): Promise<MatchOutcome | null> {
+  const peek = peekEncyclopedia(prompt, rawInput);
+  if (peek.state === 'done') return peek.outcome;
+  const promise =
+    peek.state === 'pending' ? peek.promise : verifyWithEncyclopedia(prompt, rawInput, 4500);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cap = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), maxWaitMs);
+  });
+  try {
+    return await Promise.race([promise.catch(() => null), cap]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}

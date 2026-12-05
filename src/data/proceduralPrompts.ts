@@ -2,7 +2,8 @@ import type { PromptItem, TierId } from '../engine/types';
 import { normalizePromptCategories } from './categoryOrganizer';
 import { COUNTRIES } from './knowledgeCountries';
 import { ELEMENTS, US_STATES } from './knowledgeElementsStates';
-import { ANIMALS, CAPITALS } from './knowledgeWorld';
+import { CAPITALS } from './knowledgeWorld';
+import { getAnimalLexicon } from './lexicon/animals';
 import { makePrompt, type RawAnswerSpec, type TierBuckets } from './promptHelpers';
 
 interface RankedEntry {
@@ -13,6 +14,25 @@ interface RankedEntry {
 }
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+
+const HABITAT_TAGS = ['desert', 'forest', 'rainforest', 'ocean', 'deepsea', 'reef', 'freshwater', 'wetland', 'arctic', 'antarctic', 'savanna', 'grassland', 'mountain', 'cave'];
+
+const BIOME_SYNONYMS: Record<string, string[]> = {
+  ocean: ['ocean', 'reef', 'deepsea'],
+  freshwater: ['freshwater', 'wetland'],
+  forest: ['forest', 'rainforest'],
+};
+
+/** Lenient habitat test: a reef fish lives in the ocean, a rainforest is a forest. */
+function inBiome(tags: ReadonlySet<string>, biome: string): boolean {
+  return (BIOME_SYNONYMS[biome] ?? [biome]).some((b) => tags.has(b));
+}
+
+/** Insect-eaters count as carnivores (they eat animals); everything else needs the exact tag. */
+function hasDiet(tags: ReadonlySet<string>, diet: string): boolean {
+  if (tags.has(diet)) return true;
+  return diet === 'carnivore' && tags.has('insectivore');
+}
 
 function buildRankedPrompt(
   id: string,
@@ -212,7 +232,19 @@ function generateProceduralPrompts(): PromptItem[] {
     rank: c.rank,
   }));
 
-  const preppedAnimals = prepList(ANIMALS, (a) => ({
+  // Wild animals come from the unified tagged lexicon (thousands of species, multi-habitat tags).
+  const CLASS_TAGS = ['mammal', 'bird', 'reptile', 'amphibian', 'fish'] as const;
+  const wildAnimals = getAnimalLexicon()
+    .filter((e) => !e.tags.has('extinct'))
+    .filter((e) => !(e.tags.has('domestic') && !HABITAT_TAGS.some((h) => e.tags.has(h))))
+    .map((e) => ({
+      name: e.name,
+      aliases: e.aliases.length > 0 ? e.aliases : undefined,
+      rank: e.rank,
+      tags: e.tags,
+      cls: CLASS_TAGS.find((c) => e.tags.has(c)) ?? 'invertebrate',
+    }));
+  const preppedAnimals = prepList(wildAnimals, (a) => ({
     display: a.name,
     aliases: a.aliases,
     rank: a.rank,
@@ -577,13 +609,13 @@ function generateProceduralPrompts(): PromptItem[] {
       `proc-anim-biome-${biome}`,
       `Name an animal native to ${biome === 'arctic' ? 'the Arctic / polar regions' : biome === 'ocean' ? 'the ocean' : biome === 'freshwater' ? 'rivers, lakes, or wetlands' : `a ${biome}`}`,
       'Animals',
-      selectRanked(preppedAnimals, (a) => a.raw.biome === biome),
+      selectRanked(preppedAnimals, (a) => inBiome(a.raw.tags, biome)),
     );
     push(
       `proc-anim-mammal-${biome}`,
       `Name a mammal native to ${biome === 'arctic' ? 'the Arctic' : biome === 'ocean' ? 'the ocean' : biome === 'freshwater' ? 'rivers & wetlands' : `a ${biome}`}`,
       'Animals',
-      selectRanked(preppedAnimals, (a) => a.raw.cls === 'mammal' && a.raw.biome === biome),
+      selectRanked(preppedAnimals, (a) => a.raw.cls === 'mammal' && inBiome(a.raw.tags, biome)),
     );
   }
   for (const diet of ['carnivore', 'herbivore', 'omnivore'] as const) {
@@ -591,13 +623,13 @@ function generateProceduralPrompts(): PromptItem[] {
       `proc-anim-diet-${diet}`,
       `Name a wild ${diet} animal`,
       'Animals',
-      selectRanked(preppedAnimals, (a) => a.raw.diet === diet),
+      selectRanked(preppedAnimals, (a) => hasDiet(a.raw.tags, diet)),
     );
     push(
       `proc-anim-mammal-diet-${diet}`,
       `Name a wild ${diet} mammal`,
       'Animals',
-      selectRanked(preppedAnimals, (a) => a.raw.cls === 'mammal' && a.raw.diet === diet),
+      selectRanked(preppedAnimals, (a) => a.raw.cls === 'mammal' && hasDiet(a.raw.tags, diet)),
     );
   }
 
@@ -754,7 +786,7 @@ function generateProceduralPrompts(): PromptItem[] {
         `proc-anim-${cls}-${biome}`,
         `Name a ${cls} found in ${biome === 'ocean' ? 'the ocean' : biome === 'freshwater' ? 'rivers or wetlands' : `a ${biome}`}`,
         'Animals',
-        selectRanked(preppedAnimals, (a) => a.raw.cls === cls && a.raw.biome === biome),
+        selectRanked(preppedAnimals, (a) => a.raw.cls === cls && inBiome(a.raw.tags, biome)),
       );
     }
   }
@@ -838,7 +870,7 @@ function generateProceduralPrompts(): PromptItem[] {
         `proc-anim-bd-${biome}-${diet}`,
         `Name a ${diet} animal native to ${biome === 'arctic' ? 'the Arctic' : biome === 'ocean' ? 'the ocean' : biome === 'freshwater' ? 'rivers or wetlands' : `a ${biome}`}`,
         'Animals',
-        selectRanked(preppedAnimals, (a) => a.raw.biome === biome && a.raw.diet === diet),
+        selectRanked(preppedAnimals, (a) => inBiome(a.raw.tags, biome) && hasDiet(a.raw.tags, diet)),
       );
     }
   }
@@ -1013,13 +1045,13 @@ function generateProceduralPrompts(): PromptItem[] {
       `proc-an-${diet}-am`,
       `Name a ${diet} animal starting with A through L`,
       'Animals',
-      selectRanked(preppedAnimals, (a) => a.raw.diet === diet && a.first <= 'L'),
+      selectRanked(preppedAnimals, (a) => hasDiet(a.raw.tags, diet) && a.first <= 'L'),
     );
     push(
       `proc-an-${diet}-mz`,
       `Name a ${diet} animal starting with M through Z`,
       'Animals',
-      selectRanked(preppedAnimals, (a) => a.raw.diet === diet && a.first >= 'M'),
+      selectRanked(preppedAnimals, (a) => hasDiet(a.raw.tags, diet) && a.first >= 'M'),
     );
   }
 

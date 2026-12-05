@@ -1,6 +1,7 @@
 import type { AnswerEntry, MatchOutcome, PromptItem } from './types';
 
-const LEADING_ARTICLE_RE = /^(?:the|a|an)\s+/i;
+// Includes the common fat-finger spellings of "the" so "teh wire" still finds The Wire.
+const LEADING_ARTICLE_RE = /^(?:the|teh|hte|thr|thhe|tge|rhe|a|an)\s+/i;
 
 // UK <-> US, common lexical spelling equivalences, everyday misspellings, and unambiguous universal clippings
 const SPELLING_CANON: Record<string, string> = {
@@ -445,6 +446,21 @@ const CLASS_HEAD_NOUNS = new Set([
   'juice', 'beer', 'wine', 'drink', 'cocktail', 'candy', 'chip', 'noodle',
   'knot', 'hitch', 'stitch', 'boat', 'ship', 'lake', 'river', 'mountain', 'island',
   'desert', 'city', 'game', 'ball', 'card', 'shoe', 'boot', 'chair', 'table',
+  // generic animal / class heads: "squirrel" alone must not claim "Rock squirrel"
+  'squirrel', 'worm', 'fox', 'hare', 'rabbit', 'scorpion', 'ant', 'bee', 'wasp', 'fly', 'moth',
+  'butterfly', 'salamander', 'newt', 'skink', 'iguana', 'viper', 'cobra', 'python', 'boa',
+  'rattlesnake', 'adder', 'dragon', 'monster', 'falcon', 'vulture', 'sparrow', 'finch', 'dove',
+  'pigeon', 'quail', 'wren', 'crow', 'raven', 'jay', 'heron', 'stork', 'crane', 'swan',
+  'pelican', 'hummingbird', 'woodpecker', 'kingfisher', 'warbler', 'antelope', 'gazelle', 'bat',
+  'shrew', 'mole', 'vole', 'hedgehog', 'lemur', 'seal', 'eel', 'ray', 'snail', 'slug', 'clam',
+  'coral', 'octopus', 'squid', 'lion', 'tiger', 'leopard', 'monitor', 'chameleon', 'cricket',
+  'grasshopper', 'locust', 'termite', 'tick', 'mite', 'centipede', 'millipede', 'ape',
+  'kangaroo', 'wallaby', 'otter', 'weasel', 'badger', 'skunk', 'raccoon', 'possum', 'opossum',
+  'camel', 'llama', 'pig', 'cow', 'bull', 'ox', 'buffalo', 'zebra', 'rhino', 'hippo', 'elephant',
+  'giraffe', 'moose', 'elk', 'bison', 'salmon', 'trout', 'bass', 'tuna', 'cod', 'catfish',
+  'carp', 'perch', 'pike', 'minnow', 'flounder', 'urchin', 'starfish', 'anemone', 'sponge',
+  'jelly', 'animal', 'insect', 'reptile', 'mammal', 'amphibian', 'creature', 'plant',
+  'vegetable', 'fruit', 'nut', 'herb', 'spice',
 ]);
 
 // QWERTY physical key coordinates (row, col with staggered row offsets)
@@ -1017,7 +1033,12 @@ function extractDistinctiveSubPhrases(rawKey: string, norm: string): string[] {
 
   // 1) Leading distinctive token (e.g. "SpongeBob SquarePants" -> "spongebob", "Brian Griffin" -> "brian")
   const first = tokens[0];
-  if (first.length >= 5 && !NON_DISTINCTIVE_TOKENS.has(first) && !/^\d+$/.test(first)) {
+  if (
+    first.length >= 5 &&
+    !NON_DISTINCTIVE_TOKENS.has(first) &&
+    !CLASS_HEAD_NOUNS.has(singularizeToken(first)) &&
+    !/^\d+$/.test(first)
+  ) {
     out.add(first);
   }
 
@@ -1064,7 +1085,7 @@ function extractDistinctiveSubPhrases(rawKey: string, norm: string): string[] {
 
   // 6) Distinctive solo tokens >= 6 chars (e.g. "shawshank", "vesuvius", "kilimanjaro", "babadook")
   for (const tok of tokens) {
-    if (tok.length >= 6 && !NON_DISTINCTIVE_TOKENS.has(tok)) {
+    if (tok.length >= 6 && !NON_DISTINCTIVE_TOKENS.has(tok) && !CLASS_HEAD_NOUNS.has(singularizeToken(tok))) {
       out.add(tok);
     }
   }
@@ -1172,11 +1193,13 @@ function buildExactIndex(prompt: PromptItem): ExactIndex {
       }
     }
 
-    if (stripped && stripped !== singNoArt && !NON_DISTINCTIVE_TOKENS.has(stripped)) {
+    // A core that collapses to a bare class noun ("Rock squirrel" -> "squirrel") is not distinctive.
+    const isBareClassNoun = (core: string) => !core.includes(' ') && CLASS_HEAD_NOUNS.has(singularizeToken(core));
+    if (stripped && stripped !== singNoArt && !NON_DISTINCTIVE_TOKENS.has(stripped) && !isBareClassNoun(stripped)) {
       registerUnique(coreMap, stripped, entry);
       registerUnique(coreMap, compactForm(stripped), entry);
     }
-    if (strippedRaw && strippedRaw !== keepPlural && !NON_DISTINCTIVE_TOKENS.has(strippedRaw)) {
+    if (strippedRaw && strippedRaw !== keepPlural && !NON_DISTINCTIVE_TOKENS.has(strippedRaw) && !isBareClassNoun(strippedRaw)) {
       registerUnique(coreMap, strippedRaw, entry);
       registerUnique(coreMap, compactForm(strippedRaw), entry);
     }
@@ -1198,7 +1221,7 @@ function buildExactIndex(prompt: PromptItem): ExactIndex {
 
     const fuzzyForms = new Set<string>([keepPlural, singNoArt, noArt]);
     if (noConn && noConn !== singNoArt) fuzzyForms.add(noConn);
-    if (stripped && stripped.length >= 4) fuzzyForms.add(stripped);
+    if (stripped && stripped.length >= 4 && !isBareClassNoun(stripped)) fuzzyForms.add(stripped);
 
     for (const key of fuzzyForms) {
       queueCandidate(key, entry, false);
@@ -1871,11 +1894,16 @@ export function matchAnswer(
         const isConfirmed = pendingConfirmTo === top.entry.display;
         // High-certainty unambiguous typo (e.g., single swap, doubled letter, exact phonetic)
         // auto-accepts smoothly unless the player opted into confirming every autocorrect.
+        // Forgiving by default: a clear winner auto-accepts; only near-ties ask for a second Enter.
+        // Real typos are small edits: cap the raw distance by length so a different real word
+        // ("chicago" vs "shio koji") still asks instead of silently scoring.
+        const typoBudget = primaryCompact.length <= 5 ? 1 : primaryCompact.length <= 9 ? 2 : 3;
+        const smallEdit = top.rawDist <= typoBudget && top.firstAgree;
         const autoAccept =
           !confirmEveryCorrection &&
-          top.confidence >= 0.88 &&
-          margin >= 0.06 &&
-          !top.isSubPhrase;
+          ((top.confidence >= 0.8 && margin >= 0.05 && !top.isSubPhrase && smallEdit) ||
+            (top.confidence >= 0.88 && margin >= 0.06 && !top.isSubPhrase) ||
+            (top.confidence >= 0.9 && margin >= 0.08 && smallEdit));
 
         if (isConfirmed || autoAccept) {
           return {

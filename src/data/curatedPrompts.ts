@@ -11,6 +11,7 @@ import { CURATED_BANK_4 } from './curatedBank4';
 import { CURATED_BANK_5 } from './curatedBank5';
 import { CURATED_BANK_6 } from './curatedBank6';
 import { CURATED_BANK_7 } from './curatedBank7';
+import { buildLexiconExpansions } from './lexicon/lexiconExpansions';
 
 export const CURATED_PROMPTS: PromptItem[] = normalizePromptCategories(
   applyBankExpansions(
@@ -22,6 +23,12 @@ export const CURATED_PROMPTS: PromptItem[] = normalizePromptCategories(
       ...CURATED_BANK_6,
       ...CURATED_BANK_7,
     ],
-    [BANK_EXPANSIONS_MEDIA_MUSIC, BANK_EXPANSIONS_NATURE_SCI_GEO, BANK_EXPANSIONS_WORDBANK, BANK_EXPANSIONS_HISTORY_MYTH],
+    [
+      BANK_EXPANSIONS_MEDIA_MUSIC,
+      BANK_EXPANSIONS_NATURE_SCI_GEO, BANK_EXPANSIONS_WORDBANK,
+      BANK_EXPANSIONS_HISTORY_MYTH,
+      // Unified tagged lexicon last: it only fills in what the hand-curated banks are missing.
+      buildLexiconExpansions(),
+    ],
   ),
 );

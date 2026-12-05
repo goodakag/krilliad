@@ -36,6 +36,7 @@ import type {
   GamePhase,
   GamePolarity,
   MascotCharacter,
+  MatchOutcome,
   PromptItem,
   RoundResult,
   TierId,
@@ -829,6 +830,20 @@ export function App() {
     }
   }, [activeAnswerMs, answerEndsAt, paused, phase, previewEndsAt]);
 
+  // Speculative encyclopedia lookup while typing: by the time Enter is pressed the
+  // verdict is usually cached, so submitting feels instant.
+  useEffect(() => {
+    if (phase !== 'answering' || !prefs.liveEncyclopedia) return;
+    const prompt = prompts[roundIndex];
+    const text = inputValue.trim();
+    if (!prompt || text.length < 3) return;
+    const id = window.setTimeout(() => {
+      if (matchAnswer(prompt, text, prefs.answerCorrections, null, 0).kind !== 'reject') return;
+      void import('./engine/wikiJudge').then((w) => w.prefetchEncyclopedia(prompt, text));
+    }, 260);
+    return () => clearTimeout(id);
+  }, [inputValue, phase, prefs.liveEncyclopedia, prefs.answerCorrections, prompts, roundIndex]);
+
   const handleSubmitAnswer = useCallback(
     async (rect: DOMRect | null, overrideText?: string) => {
       if (phase !== 'answering' || paused || submitting) return;
@@ -863,24 +878,24 @@ export function App() {
         return controller.signal;
       };
 
-      // 2) Built-in Zero-Key Live Encyclopedia Verifier (Wikidata + Wikipedia) if local missed
+      // 2) Live encyclopedia verdict. A speculative lookup already started while the
+      //    player typed, so this usually resolves instantly; never block for long.
       if (outcome.kind === 'reject' && prefs.liveEncyclopedia) {
-        setSubmitting(true);
-        setScanning(true);
-        setRejectMsg(null);
-        playSfx('sonar_scan');
-        const sig = getSignal();
-        const { verifyWithEncyclopedia } = await import('./engine/wikiJudge');
-        if (submitSeqRef.current !== reqSeq || timeoutFiredRef.current || sig.aborted) {
-          setScanning(false);
-          setSubmitting(false);
-          return;
-        }
-        const wikiOutcome = await verifyWithEncyclopedia(prompt, rawText, 2100, sig);
-        if (submitSeqRef.current !== reqSeq || timeoutFiredRef.current || sig.aborted) {
-          setScanning(false);
-          setSubmitting(false);
-          return;
+        const wiki = await import('./engine/wikiJudge');
+        const peek = wiki.peekEncyclopedia(prompt, rawText);
+        let wikiOutcome: MatchOutcome | null = null;
+        if (peek.state === 'done') {
+          wikiOutcome = peek.outcome;
+        } else {
+          setSubmitting(true);
+          setScanning(true);
+          setRejectMsg(null);
+          wikiOutcome = await wiki.verifyForSubmit(prompt, rawText, peek.state === 'pending' ? 900 : 1300);
+          if (submitSeqRef.current !== reqSeq || timeoutFiredRef.current) {
+            setScanning(false);
+            setSubmitting(false);
+            return;
+          }
         }
         if (wikiOutcome && wikiOutcome.kind === 'match') {
           outcome = wikiOutcome;

@@ -325,6 +325,48 @@ describe('Answer normalization & fuzzy matcher', () => {
   });
 });
 
+describe('Unified tagged lexicon & forgiving autocorrect', () => {
+  const desert = CURATED_PROMPTS.find((p) => p.id === 'cur-desert-animal')!;
+  const byId = (id: string) => [...CURATED_PROMPTS, ...PROCEDURAL_PROMPTS].find((p) => p.id === id)!;
+  const kind = (p: (typeof CURATED_PROMPTS)[number], t: string) => matchAnswer(p, t, false).kind;
+  const shown = (p: (typeof CURATED_PROMPTS)[number], t: string) => {
+    const r = matchAnswer(p, t, false);
+    return r.kind === 'match' ? r.entry.display : r.kind;
+  };
+
+  it('accepts every reasonable desert animal players reported missing', () => {
+    for (const t of ['chipmunk', 'ground squirrel', 'squirrel', 'antlion', 'fennec', 'snake', 'owl', 'kangaroo rat', 'vestigial worm']) {
+      expect(kind(desert, t), t).toBe('match');
+    }
+  });
+
+  it('never lets a generic animal word claim a specific deep-tier species', () => {
+    expect(shown(desert, 'squirrel')).toBe('Squirrel');
+    expect(shown(desert, 'worm')).not.toBe('Worm lizard');
+  });
+
+  it('auto-accepts small typos without a second Enter', () => {
+    expect(shown(desert, 'squirel')).toBe('Squirrel');
+    expect(shown(desert, 'chipmonk')).toBe('Chipmunk');
+    expect(shown(byId('cur-b7-tv-drama'), 'teh wire')).toBe('The Wire');
+  });
+
+  it('still asks (or rejects) when the input is a different real word', () => {
+    const condiment = byId('cur-b7-condiment');
+    expect(kind(condiment, 'chicago')).not.toBe('match');
+  });
+
+  it('gives every wild-animal letter prompt a deep answer pool', () => {
+    const letterPrompts = PROCEDURAL_PROMPTS.filter((p) => /^proc-anim-start-[A-Z]$/.test(p.id));
+    expect(letterPrompts.length).toBeGreaterThanOrEqual(15);
+    for (const p of letterPrompts) {
+      const rareLetter = /-[IJNOQUVXYZ]$/.test(p.id);
+      expect(p.answers.length, p.id).toBeGreaterThanOrEqual(rareLetter ? 12 : 35);
+    }
+    expect(byId('proc-anim-start-K').answers.length).toBeGreaterThanOrEqual(40);
+  });
+});
+
 describe('32x32 Pixel Sprites integrity', () => {
   it('ensures every tier and mascot sprite grid is strictly 32x32', () => {
     const entries = Object.entries(ALL_SPRITE_GRIDS);
