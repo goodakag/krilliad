@@ -376,6 +376,35 @@ describe('One in a Krilliad stays rare', () => {
   });
 });
 
+describe('Food, plant, object & job lexicons', () => {
+  const byId = new Map([...CURATED_PROMPTS, ...PROCEDURAL_PROMPTS].map((p) => [p.id, p]));
+  const accepts = (id: string, answer: string) => {
+    const p = byId.get(id);
+    expect(p, id).toBeDefined();
+    return matchAnswer(p!, answer, false).kind === 'match';
+  };
+
+  it('accepts specialist answers in every domain', () => {
+    const cases: [string, string][] = [
+      ['cur-cheese', 'comte'], ['cur-fruit', 'jabuticaba'], ['cur-tree', 'dawn redwood'],
+      ['cur-b7-flower', 'protea'], ['cur-instrument', 'hurdy gurdy'], ['cur-b7-tool', 'spokeshave'],
+      ['cur-profession', 'farrier'], ['cur-clothing', 'dirndl'], ['cur-b7-japanese-food', 'wasabi'],
+    ];
+    for (const [id, a] of cases) expect(accepts(id, a), `${id} ← ${a}`).toBe(true);
+  });
+
+  it('keeps tag queries precise', () => {
+    expect(accepts('cur-cheese', 'cheesecake')).toBe(false);
+    expect(accepts('cur-drink-non', 'beer')).toBe(false);
+  });
+
+  it('builds letter prompts for food, drink, plants, jobs and objects', () => {
+    for (const id of ['proc-food-start-B', 'proc-drink-start-S', 'proc-plant-start-C', 'proc-job-start-P', 'proc-object-start-S']) {
+      expect(byId.get(id)?.answers.length ?? 0, id).toBeGreaterThanOrEqual(25);
+    }
+  });
+});
+
 describe('32x32 Pixel Sprites integrity', () => {
   it('ensures every tier and mascot sprite grid is strictly 32x32', () => {
     const entries = Object.entries(ALL_SPRITE_GRIDS);

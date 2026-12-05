@@ -4,6 +4,8 @@ import { COUNTRIES } from './knowledgeCountries';
 import { ELEMENTS, US_STATES } from './knowledgeElementsStates';
 import { CAPITALS } from './knowledgeWorld';
 import { getAnimalLexicon } from './lexicon/animals';
+import { getFoodLexicon, getJobLexicon, getObjectLexicon, getPlantLexicon } from './lexicon/domains';
+import type { LexEntry } from './lexicon/lexicon';
 import { capKrillionTier, makePrompt, type RawAnswerSpec, type TierBuckets } from './promptHelpers';
 
 interface RankedEntry {
@@ -647,6 +649,24 @@ function generateProceduralPrompts(): PromptItem[] {
       selectRanked(preppedAnimals, (a) => a.upper.includes(ch)),
     );
   }
+  // Letter prompts from the other lexicon domains: food, drink, plants, jobs, objects.
+  // Only letters with a deep enough pool (25+) get a prompt, so every one has real Deep Cut room.
+  const lexRanked = (e: LexEntry): RankedEntry => ({ display: e.name, aliases: e.aliases.length ? e.aliases : undefined, rank: e.rank });
+  const domainLetterSets: Array<[string, string, string, LexEntry[]]> = [
+    ['food', 'Name a food or dish starting with the letter', 'Food & Drink', getFoodLexicon().filter((e) => !e.tags.has('drink'))],
+    ['drink', 'Name a drink starting with the letter', 'Food & Drink', getFoodLexicon().filter((e) => e.tags.has('drink'))],
+    ['plant', 'Name a plant, tree or flower starting with the letter', 'Nature & Space', getPlantLexicon()],
+    ['job', 'Name a job or profession starting with the letter', 'Everyday & Brands', getJobLexicon()],
+    ['object', 'Name a man-made object starting with the letter', 'Everyday & Brands', getObjectLexicon()],
+  ];
+  for (const [key, text, category, entries] of domainLetterSets) {
+    const prepped = prepList(entries, lexRanked);
+    for (const ch of LETTERS) {
+      const items = selectRanked(prepped, (e) => e.first === ch);
+      if (items.length >= 25) push(`proc-${key}-start-${ch}`, `${text} ${ch}`, category, items);
+    }
+  }
+
   push(
     'proc-anim-two-word',
     'Name an animal with a two-word common name (e.g. Polar bear)',

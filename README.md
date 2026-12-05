@@ -17,8 +17,8 @@ See [GAME_DESIGN.md](GAME_DESIGN.md) for the state machine, tiers, rendering lay
 
 ## Answers and scoring
 
-- **About 96,000 accepted answers** across 247 curated and 521 generated prompts in 12 categories.
-- **Unified tagged lexicon** in `src/data/lexicon/`: one line per thing, using the format `name|aliases|tags|popularity`. Prompts pull every entry whose tags match, and popularity sets the depth tier. See [FORMAT.md](src/data/lexicon/FORMAT.md).
+- **About 107,000 accepted answers** across 247 curated and 594 generated prompts in 12 categories.
+- **Unified tagged lexicon** in `src/data/lexicon/`: about 1,700 animals, 4,130 foods and drinks, 719 plants, 2,222 objects and 599 jobs, one line each, in the format `name|aliases|tags|popularity`. Prompts pull every entry whose tags match, and popularity sets the depth tier. See [FORMAT.md](src/data/lexicon/FORMAT.md).
 - **Forgiving autocorrect**: keyboard-aware edit distance, phonetic keys, alias and sub-phrase matching, and a typo budget that scales with word length. Clear typos (`squirel`, `chipmonk`, `teh wire`) lock in instantly. Guards stop a bare `squirrel` from being read as *Rock squirrel*.
 - **Instant submit**: an optional encyclopedia lookup starts while you type. Pressing Enter almost never waits, and there is no scanning state.
 - **One in a Krilliad stays rare**: 1–3 answers per prompt at most. Encyclopedia-only finds top out at Deep Cut.

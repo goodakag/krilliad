@@ -43,11 +43,11 @@ Status key: **[x]** done and verified (tests, build, or a browser run) · **[ ]*
 34. [x] Biome synonyms (ocean includes reef and deep sea; freshwater includes wetland; forest includes rainforest) and diet synonyms (carnivore includes insectivore).
 35. [x] Answers the user asked for are all accepted: chipmunk, ground squirrel, antlion, vestigial worm and Wellcome.
 36. [x] Cryptids and pseudo-entries were removed from the real-animal lists.
-37. [ ] Food lexicon: fruit, vegetables, cheese, bread, pastry, dishes and world cuisines. *In progress.*
-38. [ ] Plant lexicon: trees, flowers, houseplants and crops. *In progress.*
-39. [ ] Object lexicon: tools, furniture, clothing, instruments and vehicles. *In progress.*
-40. [ ] Job lexicon. *In progress.*
-41. [ ] Food, plant, object and job prompts wired to lexicon queries. *Waiting on 37–40.*
+37. [x] Food and drink lexicon: 4,130 entries covering produce, cheese, bread, pastry, dishes, 20 world cuisines, and soda, tea, coffee, cocktails, beer, wine and spirits.
+38. [x] Plant lexicon: 719 entries (trees, flowers, shrubs, houseplants, succulents and crops).
+39. [x] Object lexicon: 2,222 entries (tools, kitchenware, furniture, clothing, footwear, hats, instruments, vehicles, boats and toys).
+40. [x] Job lexicon: 599 entries.
+41. [x] 54 more curated prompts now pull from these lexicons (cheese, fruit, tree, flower, instrument, tool, job and more), plus 73 new letter prompts (food, drink, plant, job and object). Each letter prompt has at least 25 answers. Off-topic words were wrongly accepted 0.65% of the time in a sweep of 19,928 tries.
 42. [x] Letter-prompt floors are tested: at least 35 answers for common letters and 12 for rare ones.
 43. [x] Lexicon expansions only add answers that are missing. Hand-placed tiers and quips always win.
 44. [x] Expansions are lazy and memoized, so start-up does not build every bucket.
@@ -108,14 +108,14 @@ Status key: **[x]** done and verified (tests, build, or a browser run) · **[ ]*
 ## F. Quality, performance and docs (89–100)
 
 89. [x] TypeScript strict typecheck passes.
-90. [x] Vitest suite (27 tests) covering the matcher, lexicon, tiers, letter floors and the jackpot cap.
+90. [x] Vitest suite (30 tests) covering the matcher, all lexicon domains, tiers, letter floors and the jackpot cap.
 91. [x] Headless-browser smoke runs on desktop and phone, both polarities, with zero console errors.
 92. [x] Settings, menus, Kev and the encyclopedia judge are code-split.
 93. [x] The mobile keyboard is handled with VisualViewport, so the dock stays above the keyboard.
 94. [x] Reduced motion, low-power mode and a high-contrast / colorblind palette.
 95. [x] The meadow scenery is cached as a stamp per width.
-96. [x] README and design doc rewritten to describe the game as it is now.
-97. [ ] Lazy-load the large answer-data chunks (about 400KB gzip in total) after first paint. *Not done.*
+96. [x] README and design doc rewritten to describe the game as it is now (247 curated + 594 generated prompts, about 107,000 answers).
+97. [ ] Lazy-load the large answer-data chunks (about 520KB gzipped in total) after first paint. *Not done.*
 98. [ ] Offline play / PWA. *Not done.*
 99. [ ] Automated visual regression screenshots in CI. *Not done.*
 100. [ ] Deploy to GitHub Pages. *Not done: pushing is left to the owner (`git push` triggers the included workflow).*
