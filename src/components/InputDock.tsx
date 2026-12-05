@@ -17,7 +17,6 @@ interface InputDockProps {
   rejectMsg: string | null;
   rejectSeq: number;
   submitting: boolean;
-  scanning?: boolean;
   disabled?: boolean;
   onChange: (next: string) => void;
   onTypeFx: (x: number, y: number) => void;
@@ -37,7 +36,6 @@ export function InputDock({
   rejectMsg,
   rejectSeq,
   submitting,
-  scanning = false,
   disabled,
   onChange,
   onTypeFx,
@@ -179,13 +177,7 @@ export function InputDock({
         </div>
       )}
 
-      {scanning && (
-        <div className="ds-scanning-pill ds-px" role="status" aria-live="polite">
-          ✦ SCANNING…
-        </div>
-      )}
-
-      {rejectMsg && !scanning && (
+      {rejectMsg && (
         <div key={rejectSeq} className="ds-reject ds-reject-shake" aria-live="polite">
           {rejectMsg}
         </div>
@@ -251,7 +243,7 @@ export function InputDock({
             className="ds-dive-btn"
             onMouseDown={(e) => e.preventDefault()}
           >
-            {scanning ? '···' : submitting ? '…' : submitLabel}
+            {submitting ? '…' : submitLabel}
           </button>
         </div>
       </form>

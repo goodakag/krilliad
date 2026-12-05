@@ -5,7 +5,10 @@ import { PROCEDURAL_PROMPTS } from './proceduralPrompts';
 
 export const ALL_PROMPTS: PromptItem[] = [...CURATED_PROMPTS, ...PROCEDURAL_PROMPTS];
 
-const EPOCH_DATE = '2026-01-01';
+// Daily numbering tracks Krillion's own calendar: #1 = 2026-07-16, new dive at midnight New York time.
+const EPOCH_DATE = '2026-07-16';
+const DAILY_TIME_ZONE = 'America/New_York';
+let etFormatter: Intl.DateTimeFormat | null = null;
 
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -28,6 +31,18 @@ export function hashString(str: string): number {
 }
 
 export function todayDateString(now: Date = new Date()): string {
+  try {
+    etFormatter ??= new Intl.DateTimeFormat('en-CA', {
+      timeZone: DAILY_TIME_ZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    const s = etFormatter.format(now);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  } catch {
+    /* fall back to the device calendar below */
+  }
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
@@ -60,13 +75,15 @@ export function calculateDailyStreak(
   return streak;
 }
 
-export function dailyDiveNumber(dateStr: string): number {
+/** Days since the epoch (0 on 2026-07-16); negative for older archive dates. */
+function dailyDayOffset(dateStr: string): number {
   const [ey, em, ed] = EPOCH_DATE.split('-').map(Number);
   const [y, m, d] = dateStr.split('-').map(Number);
-  const diffDays = Math.round(
-    (Date.UTC(y, m - 1, d) - Date.UTC(ey, em - 1, ed)) / 86400000,
-  );
-  return Math.max(1, diffDays + 1);
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(ey, em - 1, ed)) / 86400000);
+}
+
+export function dailyDiveNumber(dateStr: string): number {
+  return Math.max(1, dailyDayOffset(dateStr) + 1);
 }
 
 function shuffleInPlace<T>(arr: T[], rng: () => number): T[] {
@@ -219,7 +236,9 @@ function buildDailyCycleSchedule(cycleIndex: number): PromptItem[][] {
 }
 
 export function getDailyDive(dateStr: string): PromptItem[] {
-  const dayIndex = Math.max(0, dailyDiveNumber(dateStr) - 1);
+  // Older archive dates keep their own unique dive (negative offsets wrap into far cycles).
+  const offset = dailyDayOffset(dateStr);
+  const dayIndex = offset >= 0 ? offset : 1_000_000 + offset;
   const daysPerCycle = Math.max(1, Math.floor(CURATED_PROMPTS.length / ROUNDS_PER_DIVE));
   const cycleIndex = Math.floor(dayIndex / daysPerCycle);
   const slotInCycle = dayIndex % daysPerCycle;

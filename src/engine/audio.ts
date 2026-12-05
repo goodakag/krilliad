@@ -431,11 +431,24 @@ class DescentAudio {
         this.tone({ type: 'triangle', f0: 988, dur: 0.32, a: 0.004, peak: 0.13, lp: 4000, delay: 0.12 });
         this.tone({ type: 'triangle', f0: 1319, dur: 0.55, a: 0.004, peak: 0.13, lp: 4000, delay: 0.24 });
         break;
-      case 'krillion':
-        this.tone({ f0: 60, f1: 40, dur: 1.2, peak: 0.34 });
-        this.arp([784, 988, 1175, 1568], { step: 0.13, dur: 0.7, peak: 0.15, lp: 3000 });
-        this.noise({ dur: 1.4, lp: 2500, hp: 1200, peak: 0.05, delay: 0.3 });
+      case 'krillion': {
+        // Jackpot: sub-boom impact, a fast rising major run, a held bright chord and sparkle pings.
+        this.tone({ f0: 72, f1: 36, dur: 1.4, peak: 0.34 });
+        this.noise({ dur: 0.35, lp: 1800, peak: 0.12 });
+        this.arp([523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98], {
+          step: 0.075,
+          dur: 0.42,
+          peak: 0.11,
+          lp: 3600,
+        });
+        for (const f of [1046.5, 1318.51, 1567.98]) {
+          this.tone({ type: 'triangle', f0: f, dur: 1.7, peak: 0.055, lp: 3200, delay: 0.5 });
+        }
+        const pings = [2093, 2637, 3136, 2349, 2794, 3520];
+        pings.forEach((f, i) => this.tone({ type: 'sine', f0: f, dur: 0.22, peak: 0.035, delay: 0.62 + i * 0.16 }));
+        this.noise({ dur: 1.6, hp: 3000, lp: 9000, peak: 0.035, delay: 0.45 });
         break;
+      }
       case 'miss':
         this.tone({ f0: 220, f1: 52, dur: 0.7, peak: 0.24 });
         this.noise({ dur: 0.5, lp: 400, peak: 0.14, delay: 0.05 });

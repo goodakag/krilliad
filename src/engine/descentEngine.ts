@@ -1,10 +1,12 @@
 import { getDescentAudio } from './audio';
 import {
+  drawDaillirkLaunchField,
   drawDaillirkSkyWorld,
   drawParallaxRidges,
   drawPixelSkyAndBoat,
   getCachedImage,
   getMascotSprite,
+  getPlayerBalloonSprite,
   getTierSprite,
 } from './sprites';
 import {
@@ -49,13 +51,16 @@ const DEPTH_STOPS_RGB: readonly RgbStop[] = [
 ];
 
 const DAILLIRK_SKY_STOPS_RGB: readonly RgbStop[] = [
-  [0, 123, 198, 230],   // #7bc6e6 surface sky
-  [380, 91, 143, 217],  // #5b8fd9 clear blue sky
-  [1100, 83, 70, 150],  // #534696 sunset twilight violet
-  [2200, 41, 29, 92],   // #291d5c stratosphere indigo
-  [3800, 18, 13, 54],   // #120d36 mesosphere deep violet
-  [5600, 7, 6, 28],     // #07061c karman midnight
-  [7000, 3, 3, 13],     // #03030d deep orbit
+  [0, 123, 198, 230],   // #7bc6e6 meadow morning
+  [700, 108, 184, 236], // bright fair-weather blue
+  [1600, 84, 152, 226], // above the cloud deck
+  [2700, 62, 112, 204], // cobalt
+  [3500, 104, 106, 192], // periwinkle
+  [4100, 186, 116, 152], // rose-gold dusk band
+  [4800, 92, 58, 138],  // violet
+  [5800, 34, 24, 82],   // stratosphere indigo
+  [6800, 10, 8, 30],    // karman midnight
+  [8000, 3, 3, 13],     // orbit
 ];
 
 type AmbSide = 'L' | 'R';
@@ -94,21 +99,20 @@ const MARATHON_MILESTONES: Array<[number, string, boolean]> = [
 ];
 
 const BASE_SKY_AMBIENT: Array<[number, string, AmbSide, boolean?]> = [
-  [60, 'sea spray falls away below', 'L'],
-  [200, 'seagulls ride the updrafts', 'R'],
-  [380, 'gliding past cumulus clouds', 'L'],
-  [720, 'hot-air balloon altitude', 'R'],
-  [1040, 'THE CLOUD CEILING', 'L', true],
-  [1450, 'thunderhead anvil tops', 'R'],
-  [1850, 'commercial jets skim beneath you', 'L'],
-  [2350, 'cobalt turns to sunset violet', 'R'],
-  [3000, 'THE STRATOSPHERE', 'L', true],
-  [3800, 'weather balloons pop near here', 'R'],
-  [4600, 'noctilucent clouds & meteors', 'L'],
-  [5200, 'aurora borealis curtains shimmer', 'R'],
-  [6000, 'THE KARMAN LINE', 'L', true],
-  [6500, 'gravity begins to whisper', 'R'],
-  [7000, 'low earth orbit — peak basic perfection!', 'L', true],
+  [60, 'the meadow falls away below', 'L'],
+  [220, 'kites tug at their strings', 'R'],
+  [520, 'swallows ride the updrafts', 'L'],
+  [900, 'drifting past fair-weather cumulus', 'R'],
+  [1300, 'THE CLOUD DECK', 'L', true],
+  [1900, 'sunlight on a sea of clouds', 'R'],
+  [2500, 'a jetliner hums past', 'L'],
+  [3200, 'cirrus feathers streak by', 'R'],
+  [4100, 'THE DUSK BAND', 'L', true],
+  [4700, 'weather balloons drift up here', 'R'],
+  [5200, 'THE STRATOSPHERE', 'L', true],
+  [6000, 'aurora curtains shimmer', 'R'],
+  [6400, 'THE KARMAN LINE', 'L', true],
+  [7000, 'low orbit, peak basic perfection!', 'L', true],
 ];
 
 const DAILLIRK_MARATHON_MILESTONES: Array<[number, string, boolean]> = [
@@ -369,6 +373,7 @@ export function createDescentEngine(
         <div class="ds-pod ds-px ds-score-pod"><div class="label">SCORE</div><div class="ds-score-num">0</div></div>
       </div>
       <div class="ds-mascot" title="poke your buddy" role="button" tabindex="0" aria-label="Poke mascot buddy">
+        <span class="ds-balloon" aria-hidden="true"><img alt=""></span>
         <span class="ds-mascot-sprite">
           <img alt="">
         </span>
@@ -397,7 +402,9 @@ export function createDescentEngine(
   const promptCountEl = container.querySelector('.ds-prompt-count') as HTMLDivElement;
   const scoreNumEl = container.querySelector('.ds-score-num') as HTMLDivElement;
   const mascotEl = container.querySelector('.ds-mascot') as HTMLDivElement;
-  const mascotImg = mascotEl.querySelector('img') as HTMLImageElement;
+  const mascotImg = mascotEl.querySelector('.ds-mascot-sprite img') as HTMLImageElement;
+  const balloonImg = mascotEl.querySelector('.ds-balloon img') as HTMLImageElement;
+  balloonImg.src = getPlayerBalloonSprite();
   const blubEl = mascotEl.querySelector('.ds-blub') as HTMLSpanElement;
   const crtEl = container.querySelector('.ds-crt') as HTMLDivElement;
   const muteBtn = container.querySelector('.ds-mute') as HTMLButtonElement;
@@ -654,6 +661,52 @@ export function createDescentEngine(
     return sy > -margin && sy < height + margin;
   };
   const cardTopY = () => (height / 2 - cardOffsetBottom) / 2;
+  /** Daillirk hangs the prompt card in the sky ABOVE the player, where the answer will rise. */
+  const placeSkyCard = () => {
+    if (cardEl) cardEl.style.top = `${worldY(playerDepth + 2 * cardTopY())}px`;
+  };
+
+  /** The top-tier payoff: slam banner, sun rays, confetti rain, double flash, haptics. */
+  const celebrateJackpot = (sky: boolean, answer: string, points: number) => {
+    const banner = document.createElement('div');
+    banner.className = 'ds-jackpot';
+    banner.innerHTML = `<div class="jp-rays"></div><div class="jp-card ds-px"><div class="jp-kicker">★ ★ ★</div><div class="jp-title"></div><div class="jp-ans"></div><div class="jp-pts"></div></div>`;
+    banner.querySelector('.jp-title')!.textContent = sky ? 'TOP OF THE SKY' : 'ONE IN A KRILLIAD';
+    banner.querySelector('.jp-ans')!.textContent = `“${answer}”`;
+    banner.querySelector('.jp-pts')!.textContent = `+${points} PTS`;
+    stageEl.appendChild(banner);
+    scheduleTimeout(() => banner.classList.add('out'), 2600);
+    scheduleTimeout(() => banner.remove(), 3200);
+
+    const count = reducedMotion ? 0 : lowPower ? 28 : width < 700 ? 46 : 72;
+    const colors = ['#ffd166', '#ffe9a8', '#ff5d8f', '#4de3ff', '#9bf27a', '#ffffff'];
+    const layer = document.createElement('div');
+    layer.className = 'ds-confetti-layer';
+    for (let i = 0; i < count; i++) {
+      const bit = document.createElement('i');
+      bit.style.left = `${(Math.random() * 100).toFixed(1)}%`;
+      bit.style.background = colors[i % colors.length];
+      bit.style.setProperty('--d', `${(1.6 + Math.random() * 1.6).toFixed(2)}s`);
+      bit.style.setProperty('--delay', `${(Math.random() * 0.6).toFixed(2)}s`);
+      bit.style.setProperty('--x', `${(Math.random() * 160 - 80).toFixed(0)}px`);
+      bit.style.setProperty('--r', `${(Math.random() * 900 - 450).toFixed(0)}deg`);
+      layer.appendChild(bit);
+    }
+    stageEl.appendChild(layer);
+    scheduleTimeout(() => layer.remove(), 4200);
+
+    triggerFlash('rgba(255,255,255,.75)', 1, 90);
+    scheduleTimeout(() => triggerFlash('rgba(255,209,102,.55)', 2, 160), 120);
+    if (!reducedMotion) {
+      triggerShake();
+      scheduleTimeout(() => triggerShake(), 260);
+    }
+    try {
+      navigator.vibrate?.([30, 40, 60, 40, 140]);
+    } catch {
+      /* haptics are optional */
+    }
+  };
 
   const scheduleTimeout = (fn: () => void, ms: number) => {
     const id = window.setTimeout(fn, ms);
@@ -973,8 +1026,11 @@ export function createDescentEngine(
     // Update prompt card vertical offset only when layout changed (avoids per-frame reflow)
     if (cardEl && (phase === 'round' || phase === 'descend') && layoutDirty) {
       computeCardOffset();
+      if (curDir === -1) placeSkyCard();
       if (phase === 'round') {
-        targetCamDepth = playerDepth + curDir * cardTopY();
+        // Same formula for both worlds: the player line sits at the top of the screen in
+        // Krilliad (sinking below) and at the bottom in Daillirk (rising above).
+        targetCamDepth = playerDepth + cardTopY();
       }
     }
 
@@ -1024,7 +1080,10 @@ export function createDescentEngine(
     }
 
     const surfaceScreenY = ey(0);
-    const showSurface = isDaillirk ? surfaceScreenY < height + 120 : surfaceScreenY > -40;
+    if (isDaillirk) {
+      drawDaillirkLaunchField(seaCtx, width, height, surfaceScreenY, tSec, reducedMotion);
+    }
+    const showSurface = !isDaillirk && surfaceScreenY > -40;
     if (showSurface) {
       drawPixelSkyAndBoat(seaCtx, width, surfaceScreenY, tSec, 0);
 
@@ -1268,6 +1327,14 @@ export function createDescentEngine(
       }
       const bx = b.x + 3 * Math.sin(3 * tSec + b.wob);
       const alpha = Math.min(0.7, 0.5 * b.life);
+      if (isDaillirk) {
+        // Sky: tiny pixel wind puffs instead of underwater bubbles
+        const r = Math.max(2, Math.round(b.r));
+        foreCtx.fillStyle = `rgba(255,255,255,${(alpha * 0.9).toFixed(2)})`;
+        foreCtx.fillRect(Math.round(bx - r), Math.round(by), r * 2, r);
+        foreCtx.fillRect(Math.round(bx - r / 2), Math.round(by - r / 2), r, r * 2);
+        continue;
+      }
       foreCtx.strokeStyle = `rgba(${b.col},${alpha.toFixed(2)})`;
       foreCtx.beginPath();
       foreCtx.arc(bx, by, b.r, 0, Math.PI * 2);
@@ -1406,6 +1473,12 @@ export function createDescentEngine(
       targetM = { x: Math.min(centerX() + 95, width - 44), y: ey(plungeDepth) - 14, rot: isDaillirk ? -24 : 24 };
     } else if (phase === 'landed') {
       targetM = { x: 0.16 * width, y: 0.28 * height, rot: -8 };
+    } else if ((phase === 'round' || phase === 'descend') && isDaillirk) {
+      targetM = {
+        x: Math.max(52, width * (width < 520 ? 0.14 : 0.2)),
+        y: Math.min(height - 150, Math.max(150, ey(playerDepth) - 40)),
+        rot: 0,
+      };
     } else if (phase === 'round' || phase === 'descend') {
       targetM = { x: 48, y: Math.max(120, height - 168), rot: 0 };
     } else if (phase === 'finale') {
@@ -1561,7 +1634,8 @@ export function createDescentEngine(
 
       // Smooth cubic ease-in-out camera pan to prompt card depth/altitude
       const fromCam = targetCamDepth;
-      const goalDepth = startDepth + dir() * cardTopY();
+      if (isDaillirk) placeSkyCard();
+      const goalDepth = startDepth + cardTopY();
       const tweenMs = reducedMotion ? 180 : Math.max(600, durationMs);
       addTween(
         tweenMs,
@@ -1879,6 +1953,7 @@ export function createDescentEngine(
               scheduleTimeout(() => dimEl.classList.remove('on'), 2300);
               break;
             case 'krillion': {
+              celebrateJackpot(isDaillirk, payload.answerText, payload.points);
               orbitMode = 'hold';
               orbitCenter = { x: landX, d: destDepth };
               landed.classList.add('perched');

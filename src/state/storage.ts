@@ -205,6 +205,19 @@ export function recordSeenPromptIds(ids: string[], reset = false): Set<string> {
   return new Set(capped);
 }
 
+/** A random endless dive the player hasn't finished yet: every tab opens somewhere new. */
+export function randomUnplayedEndlessNumber(
+  history: Record<number, CompletedDive>,
+  max = 9999,
+  rand: () => number = Math.random,
+): number {
+  for (let i = 0; i < 400; i++) {
+    const n = 1 + Math.floor(rand() * max);
+    if (!history[n]) return n;
+  }
+  return nextUnplayedEndlessNumber(history);
+}
+
 export function nextUnplayedEndlessNumber(history: Record<number, CompletedDive>): number {
   let n = 1;
   while (history[n]) n += 1;

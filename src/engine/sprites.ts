@@ -1157,6 +1157,27 @@ export function drawParallaxRidges(
 // DAILLIRK UPWARD SKY / STRATOSPHERE / AURORA / ORBIT WORLD
 // ============================================================================
 
+// Deterministic cloud field for the ascent: [altitude, xRatio, shape, scale, drift speed, alpha]
+const SKY_CLOUD_FIELD: ReadonlyArray<readonly [number, number, number, number, number, number]> = (() => {
+  const out: Array<readonly [number, number, number, number, number, number]> = [];
+  let seed = 7;
+  const r = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  // Scattered fair-weather cumulus 250m – 4,200m
+  for (let alt = 250; alt < 4200; alt += 70 + r() * 90) {
+    out.push([alt, r(), Math.floor(r() * 8), r() < 0.3 ? 1.25 : 1, 2 + r() * 6, 0.55 + r() * 0.4]);
+  }
+  // The cloud deck: a dense band the balloon punches through (1,250m – 1,750m)
+  for (let alt = 1250; alt < 1750; alt += 22 + r() * 26) {
+    out.push([alt, r(), Math.floor(r() * 8), 1.5, 1.5 + r() * 3, 0.8 + r() * 0.2]);
+  }
+  return out;
+})();
+
+const KITE_COLORS = ['#ff5d8f', '#ffd166', '#4de3ff', '#9bf27a'] as const;
+
 export function drawDaillirkSkyWorld(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -1167,30 +1188,119 @@ export function drawDaillirkSkyWorld(
   reducedMotion = false,
 ): void {
   const swayT = reducedMotion ? 0 : time;
+  const px = width < 520 ? 3 : 4;
+  const wrapW = width + 260;
 
-  // 1) Cumulus & sunset cloud deck (320m – 1,350m)
-  const cloudAlts = [340, 560, 860, 1180];
-  for (let i = 0; i < cloudAlts.length; i++) {
-    const cy = ey(cloudAlts[i]);
-    if (cy < -90 || cy > height + 90) continue;
-    const cx = ((width * (0.14 + i * 0.22) + swayT * (4 + i * 1.2)) % (width + 240)) - 120;
-    drawPixelCloud(ctx, cx, cy, i % CLOUD_SHAPES.length, width < 520 ? 3 : 4, Math.max(0.35, 0.88 - i * 0.14));
+  // 0) Dusk band glow (3,600m – 4,600m): a rose-gold horizon wash before space
+  const duskMid = ey(4100);
+  if (duskMid > -500 && duskMid < height + 500) {
+    const g = ctx.createLinearGradient(0, duskMid - 420, 0, duskMid + 420);
+    g.addColorStop(0, 'rgba(255,170,120,0)');
+    g.addColorStop(0.5, 'rgba(255,170,140,.28)');
+    g.addColorStop(1, 'rgba(255,170,120,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, duskMid - 420, width, 840);
   }
 
-  // 2) Hot-air balloon slowly crossing the cloud deck (720m)
-  const balY = ey(740);
+  // 1) Stars fade in above 4,200m
+  if (cameraAltitude > 3800) {
+    const starVis = Math.min(1, (cameraAltitude - 3800) / 1600);
+    for (let i = 0; i < 90; i++) {
+      const sx = ((Math.sin(i * 19.31) * 0.5 + 0.5) * width) | 0;
+      const alt = 4200 + ((i * 397) % 4200);
+      const sy = ey(alt);
+      if (sy < -10 || sy > height + 10) continue;
+      const tw = 0.35 + 0.65 * Math.abs(Math.sin(swayT * (1.2 + (i % 4) * 0.5) + i));
+      const a = (starVis * tw).toFixed(2);
+      ctx.fillStyle =
+        i % 5 === 0 ? `rgba(255,209,102,${a})` : i % 3 === 0 ? `rgba(116,240,232,${a})` : `rgba(232,241,255,${a})`;
+      const sz = i % 7 === 0 ? 3 : 2;
+      ctx.fillRect(sx, Math.round(sy), sz, sz);
+    }
+  }
+
+  // 2) Cirrus feathers (2,900m – 3,700m): long thin pixel streaks
+  for (let i = 0; i < 9; i++) {
+    const cy = ey(2900 + i * 95);
+    if (cy < -20 || cy > height + 20) continue;
+    const len = 140 + (i % 3) * 70;
+    const cx = ((width * ((i * 0.37) % 1) + swayT * (10 + i)) % wrapW) - 130;
+    ctx.fillStyle = 'rgba(255,255,255,.32)';
+    for (let k = 0; k < len; k += px * 2) {
+      ctx.fillRect(Math.round(cx + k), Math.round(cy + Math.sin(k * 0.04 + i) * 3), px * 2, px);
+    }
+  }
+
+  // 3) Cloud field (and the dense deck)
+  for (let i = 0; i < SKY_CLOUD_FIELD.length; i++) {
+    const [alt, xr, shape, scale, speed, alpha] = SKY_CLOUD_FIELD[i];
+    const cy = ey(alt);
+    if (cy < -110 || cy > height + 60) continue;
+    const cx = ((width * xr + swayT * speed) % wrapW) - 130;
+    const fade = alt > 3600 ? Math.max(0.15, 1 - (alt - 3600) / 900) : 1;
+    drawPixelCloud(ctx, cx, cy, shape, Math.max(2, Math.round(px * scale)), alpha * fade);
+  }
+
+  // 4) Kites tugging on strings just above the meadow (120m – 320m)
+  for (let i = 0; i < 3; i++) {
+    const ky = ey(150 + i * 70) + Math.sin(swayT * 1.3 + i) * 8;
+    if (ky < -40 || ky > height + 40) continue;
+    const kx = width * (0.55 + i * 0.16) + Math.sin(swayT * 0.8 + i * 2) * 16;
+    ctx.fillStyle = KITE_COLORS[i % KITE_COLORS.length];
+    for (let r = 0; r < 5; r++) {
+      const w = (r < 3 ? r : 4 - r) * 2 + 1;
+      ctx.fillRect(Math.round(kx - (w * px) / 2), Math.round(ky + r * px), w * px, px);
+    }
+    ctx.fillStyle = 'rgba(255,255,255,.7)';
+    for (let t = 0; t < 7; t++) {
+      ctx.fillRect(Math.round(kx + Math.sin(swayT * 3 + t) * 4), Math.round(ky + 5 * px + t * px * 2), px, px);
+    }
+  }
+
+  // 5) Swallows in a loose V at 500m
+  const vY = ey(520);
+  if (vY > -60 && vY < height + 60) {
+    ctx.strokeStyle = 'rgba(40,52,84,.75)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    const leadX = ((swayT * 38) % (width + 300)) - 150;
+    for (let i = 0; i < 7; i++) {
+      const row = Math.ceil(i / 2);
+      const side = i % 2 === 0 ? 1 : -1;
+      const bx = leadX - row * 18;
+      const by = vY + side * row * 12;
+      const flap = Math.sin(swayT * 7 + i) * 3;
+      ctx.moveTo(bx - 7, by - flap);
+      ctx.lineTo(bx, by);
+      ctx.lineTo(bx + 7, by - flap);
+    }
+    ctx.stroke();
+  }
+
+  // 6) Jetliner with a growing contrail at 2,500m
+  const jetY = ey(2500);
+  if (jetY > -60 && jetY < height + 60) {
+    const jx = ((swayT * 70) % (width + 500)) - 250;
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    for (let k = 0; k < 220; k += px) {
+      const spread = Math.min(3, k / 70);
+      ctx.fillRect(Math.round(jx - 24 - k), Math.round(jetY - spread), px, Math.max(px, Math.round(spread * 2)));
+    }
+    ctx.fillStyle = '#e9eef8';
+    ctx.fillRect(Math.round(jx - 22), Math.round(jetY - 2), 30, 5);
+    ctx.fillRect(Math.round(jx - 10), Math.round(jetY - 8), 6, 14);
+    ctx.fillRect(Math.round(jx - 22), Math.round(jetY - 7), 4, 6);
+    ctx.fillStyle = '#4de3ff';
+    ctx.fillRect(Math.round(jx + 4), Math.round(jetY - 1), 3, 2);
+  }
+
+  // 7) A neighbour balloon drifting by the cloud deck (900m)
+  const balY = ey(940);
   if (balY > -90 && balY < height + 90) {
     const stamp = buildPixelStamp(
       'balloon',
       BALLOON_GRID,
-      {
-        o: '#22142e',
-        R: '#ff5d8f',
-        Y: '#ffd166',
-        O: '#ff9f43',
-        B: '#4de3ff',
-        K: '#593b25',
-      },
+      { o: '#22142e', R: '#ff5d8f', Y: '#ffd166', O: '#ff9f43', B: '#4de3ff', K: '#593b25' },
       3,
     );
     if (stamp) {
@@ -1199,50 +1309,25 @@ export function drawDaillirkSkyWorld(
     }
   }
 
-  // 3) High-altitude twilight & space starfield (1,300m+)
-  if (cameraAltitude > 900) {
-    const starVis = Math.min(1, (cameraAltitude - 900) / 1400);
-    ctx.save();
-    for (let i = 0; i < 36; i++) {
-      const sx = ((Math.sin(i * 19.31) * 0.5 + 0.5) * width) | 0;
-      const bandBase = 1300 + (i % 12) * 520 + (i % 5) * 95;
-      const sy = ey(bandBase);
-      if (sy < -10 || sy > height + 10) continue;
-      const tw = 0.35 + 0.65 * Math.abs(Math.sin(swayT * (1.2 + (i % 4) * 0.5) + i));
-      ctx.fillStyle = i % 5 === 0
-        ? `rgba(255, 209, 102, ${(starVis * tw).toFixed(2)})`
-        : i % 3 === 0
-          ? `rgba(116, 240, 232, ${(starVis * tw).toFixed(2)})`
-          : `rgba(232, 241, 255, ${(starVis * tw).toFixed(2)})`;
-      const sz = i % 7 === 0 ? 3 : 2;
-      ctx.fillRect(sx, Math.round(sy), sz, sz);
-    }
-    ctx.restore();
-  }
-
-  // 4) Shimmering pixel Aurora Borealis curtains (3,200m – 5,400m)
-  const aurBot = ey(3200);
-  const aurTop = ey(5400);
+  // 8) Aurora curtains (5,400m – 6,600m)
+  const aurBot = ey(5400);
+  const aurTop = ey(6600);
   if (aurTop < height + 120 && aurBot > -120) {
-    ctx.save();
     const stepW = 14;
     for (let x = 0; x < width; x += stepW) {
       const wave = Math.sin(x * 0.014 + swayT * 0.9) * 38 + Math.cos(x * 0.029 - swayT * 0.6) * 20;
-      const baseAlt = 4250 + wave * 3.5;
-      const ay = ey(baseAlt);
+      const ay = ey(6000 + wave * 3.5);
       if (ay < -160 || ay > height + 160) continue;
       const colH = 110 + Math.round(Math.sin(x * 0.02 + swayT) * 32);
       const alpha = 0.09 + 0.07 * Math.sin(x * 0.03 + swayT * 1.5);
-      ctx.fillStyle = (Math.floor(x / stepW) % 3 === 0)
-        ? `rgba(255, 93, 143, ${alpha.toFixed(3)})`
-        : `rgba(77, 227, 255, ${alpha.toFixed(3)})`;
+      ctx.fillStyle =
+        Math.floor(x / stepW) % 3 === 0 ? `rgba(255,93,143,${alpha.toFixed(3)})` : `rgba(77,227,255,${alpha.toFixed(3)})`;
       ctx.fillRect(x, Math.round(ay - colH / 2), stepW - 2, colH);
     }
-    ctx.restore();
   }
 
-  // 5) Orbiting pixel satellite + glowing Karman-line moon (5,800m+)
-  const satY = ey(6200);
+  // 9) Satellite in low orbit (6,800m)
+  const satY = ey(6800);
   if (satY > -80 && satY < height + 80) {
     const sat = buildPixelStamp(
       'satellite',
@@ -1255,4 +1340,260 @@ export function drawDaillirkSkyWorld(
       ctx.drawImage(sat, Math.round(sx), Math.round(satY + Math.sin(swayT) * 8));
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// DAILLIRK launch meadow: an original morning landscape the balloon lifts off from.
+// Everything static (far ridge, hills, meadow, soil) is baked once per width into a
+// single offscreen canvas; per frame we only blit it and animate the small bits.
+// ---------------------------------------------------------------------------
+
+const MEADOW_ABOVE = 190; // px of hills drawn above the ground line
+const MEADOW_BELOW = 760; // px of meadow + soil drawn below the ground line
+const meadowStampCache = new Map<string, HTMLCanvasElement>();
+
+function seeded(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function buildMeadowStamp(width: number, px: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${width}:${px}`;
+  const hit = meadowStampCache.get(key);
+  if (hit) return hit;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = MEADOW_ABOVE + MEADOW_BELOW;
+  const c = canvas.getContext('2d');
+  if (!c) return null;
+  c.imageSmoothingEnabled = false;
+  const g0 = MEADOW_ABOVE; // ground line inside the stamp
+  const rnd = seeded(width * 31 + px);
+  const snap = (v: number) => Math.round(v / px) * px;
+
+  // Stepped ridge helper: fills from a pixel-snapped skyline down to `bottom`.
+  const ridge = (color: string, base: number, amp: number, freq: number, phase: number, bottom: number) => {
+    c.fillStyle = color;
+    for (let x = 0; x < width; x += px) {
+      const h =
+        amp * (0.55 + 0.45 * Math.sin(x * freq + phase)) +
+        amp * 0.35 * Math.sin(x * freq * 2.7 + phase * 1.9);
+      const top = snap(base - Math.max(0, h));
+      c.fillRect(x, top, px, bottom - top);
+    }
+  };
+
+  // Far hazy mountains, then two rolling hill bands
+  ridge('#9cc3e4', g0 - 40, 120, 0.0062, 1.3, g0 + 4);
+  ridge('#b4d4ee', g0 - 30, 52, 0.011, 4.1, g0 + 4);
+  ridge('#7dbb86', g0 - 6, 62, 0.0085, 2.2, g0 + 4);
+  ridge('#5ea567', g0 + 2, 34, 0.014, 0.4, g0 + 8);
+
+  // Distant cottage + barn silhouettes sitting on the mid hill
+  const houseColor = '#4f7d63';
+  for (const fx of [0.09, 0.61, 0.93]) {
+    const hx = snap(width * fx);
+    const hy = snap(g0 - 18 - 20 * Math.sin(hx * 0.014 + 0.4));
+    c.fillStyle = houseColor;
+    c.fillRect(hx, hy, px * 5, px * 3);
+    c.fillRect(hx + px, hy - px, px * 3, px);
+    c.fillRect(hx + px * 2, hy - px * 2, px, px);
+    c.fillStyle = '#ffd166';
+    c.fillRect(hx + px * 2, hy + px, px, px);
+  }
+
+  // Trees: round pixel canopies dotted along the near hill
+  for (let i = 0; i < Math.max(6, Math.round(width / 120)); i++) {
+    const tx = snap(rnd() * width);
+    const ty = snap(g0 - 4 - rnd() * 22);
+    c.fillStyle = '#3c6e45';
+    c.fillRect(tx + px, ty, px, px * 3);
+    c.fillStyle = i % 3 === 0 ? '#2f7a43' : '#3f8f4f';
+    c.fillRect(tx - px, ty - px * 3, px * 5, px * 3);
+    c.fillRect(tx, ty - px * 4, px * 3, px);
+    c.fillStyle = '#6cc070';
+    c.fillRect(tx, ty - px * 3, px, px);
+  }
+
+  // Meadow band with a bright grass edge
+  c.fillStyle = '#4f9f57';
+  c.fillRect(0, g0, width, 26);
+  c.fillStyle = '#86d17a';
+  c.fillRect(0, g0, width, px);
+  for (let x = 0; x < width; x += px) {
+    if (rnd() < 0.42) {
+      c.fillStyle = rnd() < 0.5 ? '#86d17a' : '#6abd68';
+      c.fillRect(x, g0 - px, px, px);
+    }
+  }
+  // Wildflowers
+  const flowerColors = ['#ff9ebb', '#ffd166', '#ffffff', '#c9a7ff'];
+  for (let i = 0; i < width / 9; i++) {
+    c.fillStyle = flowerColors[i % flowerColors.length];
+    c.fillRect(snap(rnd() * width), snap(g0 + 4 + rnd() * 16), px, px);
+  }
+
+  // Soil strata fading into deep loam
+  const soil = c.createLinearGradient(0, g0 + 26, 0, g0 + MEADOW_BELOW);
+  soil.addColorStop(0, '#5b3d27');
+  soil.addColorStop(0.18, '#47301f');
+  soil.addColorStop(0.5, '#2d1f1a');
+  soil.addColorStop(1, '#120d14');
+  c.fillStyle = soil;
+  c.fillRect(0, g0 + 26, width, MEADOW_BELOW - 26);
+  c.fillStyle = '#6b4a30';
+  for (let x = 0; x < width; x += px) {
+    if (rnd() < 0.5) c.fillRect(x, g0 + 26, px, px);
+  }
+  // Pebbles, roots and the odd buried treasure
+  for (let i = 0; i < width / 7; i++) {
+    const sx = snap(rnd() * width);
+    const sy = snap(g0 + 40 + rnd() * (MEADOW_BELOW - 80));
+    const depthFade = 1 - (sy - g0) / MEADOW_BELOW;
+    c.fillStyle = `rgba(150,120,95,${(0.15 + 0.35 * depthFade).toFixed(2)})`;
+    c.fillRect(sx, sy, px * (rnd() < 0.3 ? 2 : 1), px);
+  }
+  c.fillStyle = 'rgba(120,84,52,.55)';
+  for (let i = 0; i < width / 140; i++) {
+    let rx = snap(rnd() * width);
+    let ry = g0 + 28;
+    for (let s = 0; s < 9; s++) {
+      c.fillRect(rx, ry, px, px * 2);
+      ry += px * 2;
+      rx += px * (rnd() < 0.5 ? -1 : 1);
+    }
+  }
+
+  meadowStampCache.set(key, canvas);
+  return canvas;
+}
+
+/** Draw the Daillirk launch field around the ground line `groundY` (screen px). */
+export function drawDaillirkLaunchField(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  groundY: number,
+  time: number,
+  reducedMotion = false,
+): void {
+  if (groundY - MEADOW_ABOVE - 420 > height || groundY + MEADOW_BELOW < 0) return;
+  const t = reducedMotion ? 0 : time;
+  const px = width < 520 ? 3 : 4;
+
+  // Warm sunrise haze hugging the horizon
+  const hazeTop = groundY - 420;
+  const haze = ctx.createLinearGradient(0, hazeTop, 0, groundY);
+  haze.addColorStop(0, 'rgba(255,236,210,0)');
+  haze.addColorStop(0.65, 'rgba(255,226,196,.35)');
+  haze.addColorStop(1, 'rgba(255,214,176,.7)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, hazeTop, width, groundY - hazeTop);
+
+  // Morning sun low over the hills
+  const sunY = Math.round(groundY - (width < 520 ? 230 : 280));
+  if (sunY > -80 && sunY < height + 80) drawSteppedPixelSun(ctx, Math.round(width * 0.8), sunY, px, t);
+
+  // Low drifting clouds
+  const wrapW = width + 240;
+  for (let i = 0; i < 4; i++) {
+    const cx = ((width * (0.08 + i * 0.27) + t * (3 + i * 1.6)) % wrapW) - 120;
+    const cy = groundY - 120 - i * 62 - (i % 2) * 24;
+    if (cy > height || cy < -80) continue;
+    drawPixelCloud(ctx, cx, cy, i % CLOUD_SHAPES.length, Math.max(2, px - (i % 2)), 0.9 - i * 0.12);
+  }
+
+  const stamp = buildMeadowStamp(Math.ceil(width), px);
+  if (stamp) {
+    const prev = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(stamp, 0, Math.round(groundY - MEADOW_ABOVE));
+    ctx.imageSmoothingEnabled = prev;
+  }
+  if (groundY + MEADOW_BELOW < height) {
+    ctx.fillStyle = '#120d14';
+    ctx.fillRect(0, groundY + MEADOW_BELOW, width, height - groundY - MEADOW_BELOW);
+  }
+
+  // Windmill with turning sails on the left hill
+  const wx = Math.round(width * 0.14);
+  const wy = Math.round(groundY - 54);
+  ctx.fillStyle = '#e9dcc6';
+  ctx.fillRect(wx - px, wy, px * 3, 52);
+  ctx.fillStyle = '#b5523b';
+  ctx.fillRect(wx - px * 2, wy - px, px * 5, px * 2);
+  ctx.save();
+  ctx.translate(wx + px / 2, wy);
+  ctx.rotate(t * 0.9);
+  ctx.fillStyle = '#f4efe6';
+  for (let b = 0; b < 4; b++) {
+    ctx.rotate(Math.PI / 2);
+    ctx.fillRect(-px / 2, 0, px, 30);
+    ctx.fillRect(px / 2, 8, px, 20);
+  }
+  ctx.restore();
+
+  // Launch pad: plank deck, windsock pole and a tether post
+  const padX = Math.round(width * (width < 520 ? 0.24 : 0.27));
+  ctx.fillStyle = '#8a5a35';
+  ctx.fillRect(padX - 34, groundY - px * 2, 68, px * 2);
+  ctx.fillStyle = '#5e3c24';
+  ctx.fillRect(padX - 30, groundY, px, px * 2);
+  ctx.fillRect(padX + 26, groundY, px, px * 2);
+  ctx.fillStyle = '#d8d2c4';
+  ctx.fillRect(padX + 46, groundY - 62, 2, 62);
+  const sockLen = 22 + (reducedMotion ? 0 : 3 * Math.sin(t * 2.3));
+  for (let s = 0; s < 4; s++) {
+    ctx.fillStyle = s % 2 === 0 ? '#ff5d8f' : '#ffffff';
+    const segW = sockLen / 4;
+    const droop = reducedMotion ? 0 : Math.sin(t * 3 + s) * 1.5;
+    ctx.fillRect(padX + 48 + s * segW, groundY - 62 + s * 1.2 + droop, Math.ceil(segW), 6 - s);
+  }
+}
+
+// Player balloon worn by the mascot buddy in Daillirk: an original striped envelope.
+const PLAYER_BALLOON_GRID: PixelGrid = [
+  '......oooooo......',
+  '....ooRRYYBBoo....',
+  '...oRRRYYYBBBBo...',
+  '..oRRRRYYYBBBBBo..',
+  '.oRRRRRYYYBBBBBBo.',
+  '.oRWRRRYYYBBBBBBo.',
+  'oRWWRRRYYYBBBBBBBo',
+  'oRWRRRRYYYBBBBBBBo',
+  'oRRRRRRYYYBBBBBBBo',
+  'oRRRRRRYYYBBBBBBBo',
+  '.oRRRRRYYYBBBBBBo.',
+  '.oRRRRRYYYBBBBBBo.',
+  '..oRRRRYYYBBBBBo..',
+  '...oRRRYYYBBBBo...',
+  '....oRRYYYBBBo....',
+  '.....oRYYYBBo.....',
+  '......oYYYBo......',
+  '.......oKKo.......',
+  '......k....k......',
+  '.....k......k.....',
+  '....k........k....',
+];
+
+let playerBalloonUrl: string | null = null;
+
+/** Data URL for the Daillirk player balloon (built once). */
+export function getPlayerBalloonSprite(): string {
+  if (playerBalloonUrl) return playerBalloonUrl;
+  const stamp = buildPixelStamp(
+    'player-balloon',
+    PLAYER_BALLOON_GRID,
+    { o: '#2a1830', R: '#ff5d8f', Y: '#ffd166', B: '#4de3ff', W: '#ffe3ee', K: '#ff9f43', k: '#c9b8a0' },
+    4,
+  );
+  playerBalloonUrl = stamp ? stamp.toDataURL('image/png') : '';
+  return playerBalloonUrl;
 }

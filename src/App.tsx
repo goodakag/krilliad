@@ -52,11 +52,11 @@ import {
   loadMarathonRecords,
   loadPreferences,
   loadSeenPromptIds,
-  nextUnplayedEndlessNumber,
   recordSeenPromptIds,
   resetAllProgress,
   saveBlitzRun,
   saveDailyDive,
+  randomUnplayedEndlessNumber,
   saveEndlessDive,
   saveMarathonRun,
   savePolarity,
@@ -199,7 +199,17 @@ export function App() {
     const blitz = loadBlitzRecords(pol);
     const seen = loadSeenPromptIds();
     const today = todayDateString();
-    const nextNum = nextUnplayedEndlessNumber(endless);
+    // ?dive=N opens a specific endless dive (shareable links); otherwise every tab starts somewhere random.
+    let linkedDive = 0;
+    try {
+      linkedDive = Number.parseInt(new URLSearchParams(window.location.search).get('dive') ?? '', 10);
+    } catch {
+      linkedDive = 0;
+    }
+    const nextNum =
+      Number.isFinite(linkedDive) && linkedDive >= 1 && linkedDive <= 99999
+        ? linkedDive
+        : randomUnplayedEndlessNumber(endless);
     const deck = buildInitialDeck('endless', nextNum, today, false, null, seen);
     return {
       polarity: pol,
@@ -238,7 +248,6 @@ export function App() {
   const [results, setResults] = useState<RoundResult[]>([]);
   const [landedReady, setLandedReady] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [scanning, setScanning] = useState(false);
   const [deepStreak, setDeepStreak] = useState(0);
   const [maxDeepStreak, setMaxDeepStreak] = useState(0);
   const [newlyUnlockedBuddy, setNewlyUnlockedBuddy] = useState<MascotCharacter | null>(null);
@@ -416,7 +425,6 @@ export function App() {
       setPausedRemainingMs(null);
       setLandedReady(false);
       setSubmitting(false);
-      setScanning(false);
       setInputValue('');
       setCorrection(null);
       setPendingConfirmTo(null);
@@ -485,7 +493,6 @@ export function App() {
       setNewlyUnlockedBuddy(null);
       setLandedReady(false);
       setSubmitting(false);
-      setScanning(false);
       setPreviewEndsAt(null);
       setAnswerEndsAt(null);
       setPausedRemainingMs(null);
@@ -548,7 +555,7 @@ export function App() {
       setMarathonRecords(nextMarathon);
       setBlitzRecords(nextBlitz);
 
-      const nextNum = nextUnplayedEndlessNumber(nextEndless);
+      const nextNum = randomUnplayedEndlessNumber(nextEndless);
       stageRef.current?.setPolarity(next);
       loadRun(modeRef.current, {
         endlessNum: nextNum,
@@ -584,20 +591,20 @@ export function App() {
       loadRun('endless', { shuffle: true, autoBegin: true });
     } else if (mode === 'daily') {
       loadRun('endless', {
-        endlessNum: nextUnplayedEndlessNumber(endlessHistory),
+        endlessNum: randomUnplayedEndlessNumber(endlessHistory),
         shuffle: false,
         category: null,
         autoBegin: true,
       });
     } else {
       loadRun('endless', {
-        endlessNum: endlessNumber + 1,
+        endlessNum: randomUnplayedEndlessNumber(endlessHistory),
         shuffle: false,
         category: null,
         autoBegin: true,
       });
     }
-  }, [activeCategory, endlessHistory, endlessNumber, isShuffle, loadRun, mode]);
+  }, [activeCategory, endlessHistory, isShuffle, loadRun, mode]);
 
   const finalizeDive = useCallback(
     (finalResults: RoundResult[]) => {
@@ -722,7 +729,6 @@ export function App() {
         };
         setResults((prev) => [...prev, roundRes]);
         setPhase('feedback');
-        setScanning(false);
         setSubmitting(false);
         setAnswerEndsAt(null);
         setCorrection(null);
@@ -767,7 +773,6 @@ export function App() {
     };
     setResults((prev) => [...prev, missResult]);
     setPhase('feedback');
-    setScanning(false);
     setSubmitting(false);
     setAnswerEndsAt(null);
     setCorrection(null);
@@ -887,12 +892,12 @@ export function App() {
         if (peek.state === 'done') {
           wikiOutcome = peek.outcome;
         } else {
+          // No "scanning" state, ever: allow an imperceptible beat for a lookup that is already
+          // in flight, otherwise answer now. The lookup keeps running and is cached, so pressing
+          // Enter again on the same text is instant.
           setSubmitting(true);
-          setScanning(true);
-          setRejectMsg(null);
-          wikiOutcome = await wiki.verifyForSubmit(prompt, rawText, peek.state === 'pending' ? 900 : 1300);
+          wikiOutcome = await wiki.verifyForSubmit(prompt, rawText, peek.state === 'pending' ? 350 : 220);
           if (submitSeqRef.current !== reqSeq || timeoutFiredRef.current) {
-            setScanning(false);
             setSubmitting(false);
             return;
           }
@@ -905,7 +910,6 @@ export function App() {
 
       // 3) Optional Kev / OpenRouter API-key judge if configured & enabled
       if (outcome.kind === 'reject' && useKev) {
-        setScanning(false);
         setSubmitting(true);
         const sig = getSignal();
         const { adjudicateWithKevOnly } = await import('./engine/kevJudge');
@@ -938,7 +942,6 @@ export function App() {
       if (judgeAbortRef.current === controller) {
         judgeAbortRef.current = null;
       }
-      setScanning(false);
 
       if (outcome.kind === 'reject') {
         setSubmitting(false);
@@ -1371,13 +1374,11 @@ export function App() {
             rejectMsg={rejectMsg}
             rejectSeq={rejectSeq}
             submitting={submitting}
-            scanning={scanning}
             disabled={paused}
             onChange={(next) => {
-              if (scanning || submitting) {
+              if (submitting) {
                 abortActiveJudge();
                 submitSeqRef.current += 1;
-                setScanning(false);
                 setSubmitting(false);
               }
               setInputValue(next);
