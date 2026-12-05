@@ -159,8 +159,8 @@ function checkConstraints(title: string, constraints: ProceduralConstraints): bo
 export function sitelinksToTier(sitelinksCount: number): TierId {
   if (sitelinksCount >= 105) return 'schooler';
   if (sitelinksCount >= 45) return 'rare';
-  if (sitelinksCount >= 16) return 'deepcut';
-  return 'krillion';
+  // Encyclopedia finds top out at Deep Cut: One in a Krilliad stays hand-picked and rare.
+  return 'deepcut';
 }
 
 function cleanWikiTitle(title: string): string {

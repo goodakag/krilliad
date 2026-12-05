@@ -367,6 +367,15 @@ describe('Unified tagged lexicon & forgiving autocorrect', () => {
   });
 });
 
+describe('One in a Krilliad stays rare', () => {
+  it('caps the top tier at 1-3 answers per prompt', () => {
+    for (const p of [...CURATED_PROMPTS, ...PROCEDURAL_PROMPTS]) {
+      const top = p.answers.filter((a) => a.tier === 'krillion').length;
+      expect(top, p.id).toBeLessThanOrEqual(3);
+    }
+  });
+});
+
 describe('32x32 Pixel Sprites integrity', () => {
   it('ensures every tier and mascot sprite grid is strictly 32x32', () => {
     const entries = Object.entries(ALL_SPRITE_GRIDS);
@@ -530,7 +539,7 @@ describe('Built-in Live Encyclopedia Verifier (wikiJudge)', () => {
     expect(sitelinksToTier(140)).toBe('schooler');
     expect(sitelinksToTier(60)).toBe('rare');
     expect(sitelinksToTier(24)).toBe('deepcut');
-    expect(sitelinksToTier(8)).toBe('krillion');
+    expect(sitelinksToTier(8)).toBe('deepcut'); // the top tier is never auto-awarded
 
     expect(isTitleCloseEnough('balatro', 'Balatro (video game)')).toBe(true);
     expect(isTitleCloseEnough('foo', 'List of foo articles')).toBe(false);

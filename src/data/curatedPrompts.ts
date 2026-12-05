@@ -12,8 +12,9 @@ import { CURATED_BANK_5 } from './curatedBank5';
 import { CURATED_BANK_6 } from './curatedBank6';
 import { CURATED_BANK_7 } from './curatedBank7';
 import { buildLexiconExpansions } from './lexicon/lexiconExpansions';
+import { capKrillionTier } from './promptHelpers';
 
-export const CURATED_PROMPTS: PromptItem[] = normalizePromptCategories(
+export const CURATED_PROMPTS: PromptItem[] = capKrillionTier(normalizePromptCategories(
   applyBankExpansions(
     [
       ...CURATED_BANK_1,
@@ -31,4 +32,4 @@ export const CURATED_PROMPTS: PromptItem[] = normalizePromptCategories(
       buildLexiconExpansions(),
     ],
   ),
-);
+));

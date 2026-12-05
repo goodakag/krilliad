@@ -4,7 +4,7 @@ import { COUNTRIES } from './knowledgeCountries';
 import { ELEMENTS, US_STATES } from './knowledgeElementsStates';
 import { CAPITALS } from './knowledgeWorld';
 import { getAnimalLexicon } from './lexicon/animals';
-import { makePrompt, type RawAnswerSpec, type TierBuckets } from './promptHelpers';
+import { capKrillionTier, makePrompt, type RawAnswerSpec, type TierBuckets } from './promptHelpers';
 
 interface RankedEntry {
   display: string;
@@ -1058,4 +1058,4 @@ function generateProceduralPrompts(): PromptItem[] {
   return out;
 }
 
-export const PROCEDURAL_PROMPTS: PromptItem[] = normalizePromptCategories(generateProceduralPrompts());
+export const PROCEDURAL_PROMPTS: PromptItem[] = capKrillionTier(normalizePromptCategories(generateProceduralPrompts()));

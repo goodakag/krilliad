@@ -71,7 +71,7 @@ export const RANK_TO_TIER: Record<number, TierId> = {
   3: 'schooler',
   4: 'rare',
   5: 'deepcut',
-  6: 'krillion',
+  6: 'deepcut', // the top tier is reserved for a hand-picked few per prompt
 };
 
 export function lexToBuckets(entries: readonly LexEntry[]): Partial<TierBuckets> {
