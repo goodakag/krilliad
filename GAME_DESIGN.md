@@ -1,6 +1,6 @@
 # KRILLIAD — Game Design Document
 
-**KRILLIAD** is a 1:1 faithful, ad-free, truly infinite web adaptation of [krillion.io](https://krillion.io/) built with **Vite + React 19 + TypeScript** for static hosting on public **GitHub Pages**.
+**KRILLIAD** is an original, ad-free, endless pixel-art word game in the depth-dive genre, built with **Vite + React 19 + TypeScript** for static hosting on **GitHub Pages**. Its art, audio and prompt bank are its own.
 
 ---
 
@@ -35,9 +35,9 @@ stateDiagram-v2
 
 | Mode | Structure | Depth Ceiling | Purpose |
 | :--- | :--- | :--- | :--- |
-| **Endless Dives (`∞ Classic`)** *(Default)* | Unlimited numbered 7-round dives (`#1, #2, #3...` + Shuffle) | `7,000m` per dive | 1:1 Krillion Unlimited experience with Dive Log grid, best-score replays, and share cards |
+| **Endless Dives (`∞ Classic`)** *(Default)* | Unlimited numbered 7-round dives (`#1, #2, #3...` + Shuffle) | `7,000m` per dive | Random unplayed dive on open, `?dive=N` links, Dive Log grid, best-score replays and share cards |
 | **Infinite Abyss (`∞ Marathon`)** | Unlimited consecutive rounds with **no 7-round cap** | **Infinite** (`7,000m` → `11,000m` Challenger Deep → `25,000m+` Mantle milestones forever) | Pure endless depth & streak chasing; surface & view full Dive Log anytime |
-| **Daily Dive (`Daily #N`)** | 7 prompts deterministically seeded by local calendar date | `7,000m` | Classic shared daily dive + Archive calendar to replay past days |
+| **Daily Dive (`Daily #N`)** | 7 prompts seeded by the America/New_York date (#1 = 2026-07-16) | `7,000m` | Classic shared daily dive + Archive calendar to replay past days |
 
 ---
 
@@ -50,7 +50,7 @@ stateDiagram-v2
 | `schooler` | **Schooler** | `+30` | `300m` | 🐟 | `#4de3ff` | `3,000ms` | Smooth cubic plunge flanked by 6 orbiting pixel fish + DOM fish swarm crossing the stage |
 | `rare` | **Rare** | `+60` | `600m` | 🦑 | `#ff5252` | `3,400ms` | Crimson plunge leaving expanding dark-red squid ink clouds, crimson flash + screen shake |
 | `deepcut` | **Deep Cut** | `+85` | `850m` | 🏮 | `#9d7bff` | `4,300ms` | Stage dims into abyssal darkness (`.ds-dim`) with radial anglerfish spotlight following the chip, expanding on landing |
-| `krillion` | **One in a Krilliad** | `+100` | `1,000m` | 🌟 | `#ffd166` | `4,600ms` | Gold pulsing chip + 14–20 orbiting pixel krill swarm, golden flash, mascot gilds gold + loop-de-loop (`ds-loop`), perches on icon, score slams (`ds-score-slam`), depth cranks in 8 odometer steps |
+| `krillion` | **One in a Krilliad** | `+100` | `1,000m` | 🌟 | `#ffd166` | `4,600ms` | Full-screen jackpot banner with sun rays and confetti rain, double flash and shake, haptics, gold pulsing chip + 14–20 orbiting pixel krill swarm, golden flash, mascot gilds gold + loop-de-loop (`ds-loop`), perches on icon, score slams (`ds-score-slam`), depth cranks in 8 odometer steps |
 | `miss` | **Nothing Landed** | `+0` | `0m` | ⬛ | `#3d4f6e` | Instant | Mascot faints (`ds-faint`), descending bass + muffled noise |
 
 ### 7-Round Score Bands
@@ -91,7 +91,7 @@ All 14 SFX cues are synthesized cleanly via `AudioContext` oscillators and filte
 - `reject`: `420Hz` lowpass noise + `150Hz → 62Hz` falling sine
 - `tierline`: upward triangle chirp (`780Hz → 1560Hz`)
 - `sink`, `land_small`, `land_big`: depth plunge and landing impacts
-- `krillion`: `60Hz → 40Hz` sub-drop + golden triangle arpeggio `[784, 988, 1175, 1568]Hz` + bandpass sparkle noise
+- `krillion`: jackpot cue, a `72Hz → 36Hz` boom + rising C5–G6 run + held triangle chord + six sparkle pings + high shimmer
 - `tick`: urgent double `880Hz` sonar beep under final 5 seconds
 - `miss`: `220Hz → 52Hz` falling tone + low noise
 - `blub`: pitch-randomized bubble pop (`260Hz → 720Hz`)
@@ -106,11 +106,11 @@ flowchart LR
     Input["Player Answer"] --> Norm["Normalizer (lowercase, strip accents/articles/punctuation, singular/plural)"]
     Norm --> Exact["Exact & Alias Lookup"]
     Exact -->|Hit| Result["Score Tier + Display Answer + Quip"]
-    Exact -->|Miss| Fuzzy["Damerau-Levenshtein Matcher (dist 1-2)"]
+    Exact -->|Miss| Fuzzy["Keyboard-aware Damerau-Levenshtein + phonetic keys (typo budget 1-3 by length)"]
     Fuzzy -->|Close Match & Corrections ON| Confirm["2-Step .ds-correction Confirmation Pill"]
     Fuzzy -->|Close Match & Corrections OFF| Result
     Fuzzy -->|No Match| Reject["Shake Toast + Reject SFX"]
 
-    Curated["100+ Handcrafted Flagship Prompts"] --> Deck["Zero-Repeat Deck Scheduler"]
-    Procedural["1,000+ Procedural Knowledge-Graph Prompts (Countries, Elements, US States, Animals, Capitals)"] --> Deck
+    Curated["247 Curated Prompts + Tagged Lexicon Expansions"] --> Deck["Zero-Repeat Deck Scheduler"]
+    Procedural["521 Generated Prompts (Countries, Elements, US States, Lexicon Animals, Capitals)"] --> Deck
 ```

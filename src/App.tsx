@@ -696,7 +696,7 @@ export function App() {
     const prevScore = curResults.reduce((s, r) => s + r.score, 0);
     const elapsedMs = Math.max(100, Math.min(activeAnswerMs, t - roundStartedAtRef.current));
 
-    // Auto-evaluate typed text on timer expiry (1:1 Krillion / Daillirk behavior)
+    // Auto-evaluate typed text on timer expiry (both polarities)
     if (trimmed && !submittingRef.current) {
       const autoOutcome = matchAnswer(
         prompt,
